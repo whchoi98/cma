@@ -75,3 +75,15 @@ test('slashPrefix is the word being typed after a leading slash', () => {
   assert.equal(slashPrefix(''), null);
   assert.equal(slashPrefix('/a\nb'), null);
 });
+
+test('a command the screen hides is left out of the menu', () => {
+  assert.ok(completions('', []).some((item) => item.name === 'install'));
+  assert.ok(!completions('', [], ['install']).some((item) => item.name === 'install'));
+  assert.deepEqual(completions('ins', [], ['install']), []);
+  assert.deepEqual(
+    completions('n', [], ['install']).map((item) => item.name),
+    ['notifications'],
+  );
+  // typed in full it is still the command, so the screen can say why it does nothing
+  assert.deepEqual(parseSlash('/install'), { type: 'command', name: 'install', args: '' });
+});

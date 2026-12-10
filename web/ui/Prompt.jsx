@@ -6,12 +6,12 @@ import { slashPrefix } from './commands.js';
 import { t } from './i18n.js';
 import { menuFor, promptKey } from './keys.js';
 
-export function Prompt({ value, onChange, onSubmit, onStop, history, skills, running, inputRef, children }) {
+export function Prompt({ value, onChange, onSubmit, onStop, history, skills, hidden, running, inputRef, children }) {
   const [at, setAt] = useState(-1); // how far back in the history the box is; -1 is the draft
   const draft = useRef('');
   const [picked, setPicked] = useState(0);
   const prefix = slashPrefix(value);
-  const menu = menuFor(value, skills, at);
+  const menu = menuFor(value, skills, at, hidden);
   const index = Math.min(picked, Math.max(menu.length - 1, 0));
   const canStop = running && value.trim() === '';
 

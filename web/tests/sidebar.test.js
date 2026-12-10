@@ -116,3 +116,19 @@ test('the list reads in Korean when the language is Korean', () => {
 test('an empty list says so', () => {
   assert.match(textOf(render({ sessions: [] })), /No sessions yet/);
 });
+
+test('the notifications row and the install item show only where they can work', () => {
+  const plain = textOf(render());
+  assert.doesNotMatch(plain, /Notifications|Install app/);
+  const html = render({ canNotify: true, install: 'available', settings: { ...SETTINGS, notifications: true } });
+  assert.match(textOf(html), /Notifications\s*Off\s*On/);
+  assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>On<\/button>/);
+  assert.match(html, /<button[^>]*>Install app<\/button>/);
+  assert.match(textOf(render({ install: 'ios' })), /Install app/);
+  assert.doesNotMatch(textOf(render({ install: 'installed' })), /Install app/);
+});
+
+test('a line about the last change of a setting shows under the settings', () => {
+  const html = render({ note: 'Notifications are blocked for this site. Allow them in the browser settings.' });
+  assert.match(html, /<p class="settings-note" role="status">Notifications are blocked for this site\./);
+});

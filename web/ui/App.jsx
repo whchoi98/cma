@@ -5,12 +5,13 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import * as api from './api.js';
 import { parseSlash, skillMessage } from './commands.js';
 import { createConnection } from './connection.js';
-import { resultText } from './format.js';
+import { resultText, toolKey } from './format.js';
 import { errorText, setLang, t } from './i18n.js';
 import { helpNote, mcpNote, modeLabel, modelNotice, skillsNote, statusNote, unknownNote, usageNote } from './notes.js';
 import { PermissionDialog } from './PermissionDialog.jsx';
 import { choiceToBody, createAnswerGate, decide, nextMode } from './permission.js';
 import { Prompt } from './Prompt.jsx';
+import { createHeightSetter, followViewport, installState, onInstallChange, promptInstall, registerServiceWorker, setBadge, shouldNotify, showNotice } from './pwa.js';
 import { createStorage, loadSettings, saveSettings } from './settings.js';
 import { Sidebar, titleOf } from './Sidebar.jsx';
 import { SidePanel } from './SidePanel.jsx';
@@ -23,6 +24,8 @@ const OVERLAY = '(max-width: 1099.98px)'; // the panel on the right is a drawer
 const TOUCH = '(hover: none) and (pointer: coarse)';
 const NEAR_BOTTOM = 80; // px from the end within which new rows keep the view at the end
 const HINT_MS = 4000; // how long a line under the prompt stays
+const SIDE_NOTE_MS = 8000; // how long a line under the settings stays
+const THEME_COLORS = { dark: '#161a20', light: '#ffffff' }; // --term of each theme, for the window's title bar
 
 const idFromHash = () => /^#\/s\/([A-Za-z0-9_-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
@@ -95,6 +98,13 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false); // the session list on a narrow screen
   const [panelDrawer, setPanelDrawer] = useState(false); // the panel where it lies over the conversation
   const [files, setFiles] = useState({ id: null, list: null, failed: false }); // output files of the open session
+  const [updater, setUpdater] = useState(null); // lets a new version take over, once one waits
+  const [install, setInstall] = useState(installState); // how the app can be installed here
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  const [attempt, retry] = useReducer((count) => count + 1, 0); // reads who is signed in again
+  const [sideNote, setSideNote] = useState(null); // a line under the settings
+  const sideTimer = useRef(null);
+  const worker = useRef(null); // the service worker's registration, for notices
   const [, redraw] = useReducer((count) => count + 1, 0);
   const [expandAll, setExpandAll] = useState(false);
   const [allowTools, setAllowTools] = useState([]); // tools not to ask about again in this session
@@ -109,7 +119,7 @@ export function App() {
   const atEnd = useRef(true);
   const carry = useRef(null); // { id, note?, message? } for the session that is about to open
   const live = useRef({}); // the latest values, for listeners that are attached once
-  live.current = { state, activeId, drawerOpen, panelDrawer, cycleMode, deliver };
+  live.current = { state, activeId, drawerOpen, panelDrawer, signedIn, cycleMode, deliver, notice };
   if (!gate.current) gate.current = createAnswerGate({ send: (entry) => live.current.deliver(entry) });
   setLang(settings.lang); // before anything below writes a word
 
@@ -121,7 +131,35 @@ export function App() {
     root.lang = settings.lang;
     if (settings.theme === 'system') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', settings.theme);
+    // the bar of the window follows a theme chosen here, and the system's otherwise
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      if (!meta.dataset.system) meta.dataset.system = meta.content;
+      meta.content = THEME_COLORS[settings.theme] ?? meta.dataset.system;
+    }
   }, [settings.lang, settings.theme]);
+
+  // The app as an installed app: the service worker and its new versions, whether it can
+  // be installed, the height a phone's keyboard leaves free, and the network.
+  useEffect(() => {
+    registerServiceWorker({ onUpdate: (apply) => setUpdater(() => apply) }).then((registration) => {
+      worker.current = registration;
+    });
+    const stopInstall = onInstallChange(() => setInstall(installState()));
+    const stopViewport = followViewport(window, createHeightSetter());
+    const network = () => {
+      setOnline(navigator.onLine !== false);
+      if (navigator.onLine !== false && live.current.signedIn === null) retry(); // the start that failed offline
+    };
+    window.addEventListener('online', network);
+    window.addEventListener('offline', network);
+    return () => {
+      stopInstall();
+      stopViewport();
+      window.removeEventListener('online', network);
+      window.removeEventListener('offline', network);
+      clearTimeout(sideTimer.current);
+    };
+  }, []);
 
   // Which columns are drawers depends on the width of the window.
   useEffect(() => {
@@ -154,9 +192,12 @@ export function App() {
           .then((data) => setSkills(data.skills))
           .catch(() => {}); // the commands still work without the list
       })
-      .catch(fail);
+      .catch((error) => {
+        // offline the frame comes from the cache and says so; the start is tried again online
+        if (error?.code !== 'network' || navigator.onLine !== false) fail(error);
+      });
     return () => api.setUnauthorizedHandler(null);
-  }, [fail, refreshSessions]);
+  }, [fail, refreshSessions, attempt]);
 
   useEffect(() => {
     const onHash = () => setActiveId(idFromHash());
@@ -205,6 +246,7 @@ export function App() {
       onFrame(frame) {
         quiet.current = Date.now();
         dispatch({ type: 'frame', frame });
+        live.current.notice(frame);
       },
       onEvents(events) {
         dispatch({ type: 'events', events });
@@ -247,6 +289,10 @@ export function App() {
     for (const item of auto) answer(item, 1);
   }, [autoIds]); // the ids say when the list changed
   useEffect(() => gate.current.setWaiting(state.status !== 'running'), [state.status]);
+
+  // the number on the app's icon: the questions that wait for an answer
+  const waiting = state.pending.filter((item) => !sent.includes(item.id) && !allowTools.includes(item.key)).length;
+  useEffect(() => setBadge(waiting), [waiting]);
 
   // The prompt has the focus from the start and again after a permission question, as in a
   // terminal. Not on a phone, where the focus would bring up the keyboard unasked.
@@ -348,6 +394,48 @@ export function App() {
     }
   }
 
+  // A notice for a frame of the stream while the app is in the background: that a
+  // permission question waits or that the turn has ended, never what it is about.
+  function notice(frame) {
+    const kind = shouldNotify({ hidden: document.hidden, enabled: settings.notifications, permission: globalThis.Notification?.permission, frame });
+    if (!kind) return;
+    if (kind === 'permission') {
+      // a tool the user said not to ask about again is answered without a question
+      const asked = frame.type === 'session.status_idle' ? state.pending : [{ key: toolKey(frame) }];
+      if (!asked.some((item) => !allowTools.includes(item.key))) return;
+    }
+    showNotice(kind, t(`notify.${kind}`), { registration: worker.current });
+  }
+
+  function sideSay(text) {
+    clearTimeout(sideTimer.current);
+    setSideNote(text);
+    sideTimer.current = setTimeout(() => setSideNote(null), SIDE_NOTE_MS);
+  }
+
+  // Turns notices on or off. Turning them on asks the browser for its permission; `say`
+  // gets a line about the outcome.
+  async function setNotifications(wanted, say) {
+    if (!wanted) {
+      update({ notifications: false });
+      return say(t('notify.off'));
+    }
+    if (!('Notification' in window)) return say(t('cmd.unavailable'));
+    let permission = Notification.permission;
+    if (permission === 'default') permission = (await Promise.resolve(Notification.requestPermission()).catch(() => 'denied')) ?? Notification.permission;
+    if (permission !== 'granted') return say(t('notify.blocked'), 'error');
+    update({ notifications: true });
+    return say(t('notify.on'));
+  }
+
+  // Installs the app where the browser offers it, and says how where it does not.
+  async function runInstall(say) {
+    const how = installState();
+    if (how === 'available') return say(t((await promptInstall()) ? 'install.done' : 'install.cancelled'));
+    if (how === 'ios') return say(t('install.ios'));
+    return say(t(how === 'installed' ? 'install.already' : 'cmd.unavailable'));
+  }
+
   function flash(text) {
     clearTimeout(hintTimer.current);
     setHint(text);
@@ -442,7 +530,10 @@ export function App() {
   }
 
   function runCommand({ name, args }, input) {
-    if (name === 'help') addNote(input, helpNote());
+    const say = (text, level) => addNote(input, [line(text, level)]);
+    if (name === 'help') addNote(input, helpNote({ hidden: hiddenCommands }));
+    else if (name === 'notifications') setNotifications(!settings.notifications, say);
+    else if (name === 'install') runInstall(say);
     else if (name === 'status') addNote(input, statusNote({ model: model?.label, mode, regions: config?.regions }));
     else if (name === 'usage') addNote(input, usageNote(state.usage));
     else if (name === 'mcp') addNote(input, mcpNote({ mcp: config?.mcp, regions: config?.regions }));
@@ -461,7 +552,7 @@ export function App() {
         const options = models.map((item) => ({ value: item.key, label: item.label, note: item.key === model?.key ? t('model.current') : '' }));
         addNote(input, [line(t('model.pick'))], { kind: 'model', options });
       }
-    } else addNote(input, [line(t('cmd.unavailable'))]); // notifications and install: set up with the app features
+    }
   }
 
   async function submit(text) {
@@ -489,6 +580,8 @@ export function App() {
     }
     return undefined;
   }
+
+  const hiddenCommands = install === 'available' || install === 'ios' ? [] : ['install'];
 
   // the line under the prompt: a hint on the left, the model and the permission mode on the right
   const foot = (
@@ -529,10 +622,15 @@ export function App() {
           username={me?.username}
           creating={creating || !config}
           settings={settings}
+          install={install}
+          canNotify={'Notification' in window}
+          note={sideNote}
           onNew={() => startSession(model?.key, mode)}
           onPick={() => setDrawerOpen(false)}
           onDelete={removeSession}
           onSetting={update}
+          onNotifications={(wanted) => setNotifications(wanted, sideSay)}
+          onInstall={() => runInstall(sideSay)}
           onSignOut={signOut}
         />
       ) : null}
@@ -557,6 +655,14 @@ export function App() {
             </button>
           </header>
         ) : null}
+        {updater ? (
+          <p className="update" role="status">
+            <span>{t('update.notice')}</span>
+            <button type="button" className="text-button" onClick={updater}>
+              {t('update.reload')}
+            </button>
+          </p>
+        ) : null}
         <div
           className="scroll"
           ref={scroller}
@@ -567,6 +673,11 @@ export function App() {
         >
           <StartBox model={signedIn ? model?.label : undefined} />
           {signedIn === false ? <SignIn /> : null}
+          {!online && !(signedIn && activeId) ? (
+            <p className="banner is-info" role="status">
+              {t('offline.notice')}
+            </p>
+          ) : null}
           {failure ? (
             <p className="banner is-error" role="alert">
               <span>{errorText(failure)}</span>
@@ -591,7 +702,7 @@ export function App() {
                   {foot}
                 </>
               ) : (
-                <Prompt value={draft} onChange={setDraft} onSubmit={submit} onStop={interrupt} history={inputs} skills={skills} running={state.status === 'running'} inputRef={prompt}>
+                <Prompt value={draft} onChange={setDraft} onSubmit={submit} onStop={interrupt} history={inputs} skills={skills} hidden={hiddenCommands} running={state.status === 'running'} inputRef={prompt}>
                   {foot}
                 </Prompt>
               )}

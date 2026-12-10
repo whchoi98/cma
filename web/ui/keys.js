@@ -4,9 +4,9 @@ import { completions, slashPrefix } from './commands.js';
 
 // The list under the box: commands and skills that match the word after a leading slash.
 // Earlier input that was called back shows no list, so the arrows go on through the history.
-export function menuFor(value, skills, at) {
+export function menuFor(value, skills, at, hidden = []) {
   const prefix = slashPrefix(value);
-  return prefix === null || at >= 0 ? [] : completions(prefix, skills);
+  return prefix === null || at >= 0 ? [] : completions(prefix, skills, hidden);
 }
 
 // `at` is how far back in the history the box is (-1 is the draft), `before` and `after`

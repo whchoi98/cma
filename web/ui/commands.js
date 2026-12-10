@@ -34,10 +34,11 @@ export function slashPrefix(input) {
 }
 
 // What the menu lists for a prefix: commands first, then skills. A skill is a name or
-// `{ name, description }`; one named like a command is left out.
-export function completions(prefix, skills = []) {
+// `{ name, description }`; one named like a command is left out. `hidden` names commands
+// that have nothing to offer in this browser (`install` where the app cannot be installed).
+export function completions(prefix, skills = [], hidden = []) {
   const wanted = String(prefix ?? '').toLowerCase();
-  const commands = COMMANDS.filter((command) => command.name.startsWith(wanted));
+  const commands = COMMANDS.filter((command) => command.name.startsWith(wanted) && !hidden.includes(command.name));
   const rest = skills
     .map((skill) => (typeof skill === 'string' ? { name: skill } : skill))
     .filter((skill) => typeof skill?.name === 'string' && !isCommand(skill.name) && skill.name.startsWith(wanted));

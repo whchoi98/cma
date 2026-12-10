@@ -65,3 +65,10 @@ test('the model notice is the fixed sentence with the model name', (context) => 
   setLang('ko');
   assert.ok(modelNotice('Opus 5.5').includes('Opus 5.5'));
 });
+
+test('/help leaves out the commands the screen hides', () => {
+  const rows = (note) => note.find((block) => block.type === 'table').rows.map(([name]) => name);
+  assert.ok(rows(helpNote()).includes('/install'));
+  assert.ok(!rows(helpNote({ hidden: ['install'] })).includes('/install'));
+  assert.ok(rows(helpNote({ hidden: ['install'] })).includes('/notifications'));
+});

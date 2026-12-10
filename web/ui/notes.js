@@ -22,10 +22,10 @@ const SHORTCUTS = [
 
 export const modeLabel = (mode) => (Object.hasOwn(STRINGS.en, `mode.${mode}`) ? t(`mode.${mode}`) : String(mode));
 
-export function helpNote() {
+export function helpNote({ hidden = [] } = {}) {
   return [
     heading(t('help.commands')),
-    table(COMMANDS.map((command) => [`/${command.name}`, t(command.descriptionKey)])),
+    table(COMMANDS.filter((command) => !hidden.includes(command.name)).map((command) => [`/${command.name}`, t(command.descriptionKey)])),
     text(t('help.skills')),
     heading(t('help.shortcuts')),
     table(SHORTCUTS.map(([keys, key]) => [keys, t(key)])),

@@ -68,3 +68,8 @@ test('a question mark in an empty box asks for the help', () => {
   assert.deepEqual(promptKey({ key: '?' }, box()), { type: 'send', text: '/help' });
   assert.equal(promptKey({ key: '?' }, box({ value: 'why' })), null);
 });
+
+test('the list leaves out the commands the screen hides', () => {
+  assert.deepEqual(menuFor('/in', [], -1).map((item) => item.name), ['install']);
+  assert.deepEqual(menuFor('/in', [], -1, ['install']), []);
+});

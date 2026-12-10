@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect id="bg" width="512" height="512" rx="112" fill="#161a20"/>
+  <g id="glyph" fill="none" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M142 172l96 80-96 80" stroke="#d97757"/>
+    <path d="M274 340h96" stroke="#e3e6eb"/>
+  </g>
+</svg>

@@ -114,7 +114,10 @@ function Choice({ label, value, options, onChange }) {
   );
 }
 
-export function Sidebar({ sessions, models = [], activeId, username, creating, settings, now, onNew, onPick, onDelete, onSetting, onSignOut }) {
+// `install` is how the app can be installed here (pwa.js); the item shows for `available`
+// and `ios`. `canNotify` says whether this browser has notices. `note` is a line about the
+// last change of a setting (notices blocked, how to install on iOS).
+export function Sidebar({ sessions, models = [], activeId, username, creating, settings, install = 'unavailable', canNotify = false, note = null, now, onNew, onPick, onDelete, onSetting, onNotifications, onInstall, onSignOut }) {
   const modelOf = (session) => models.find((model) => model.key === session.model)?.label ?? session.model;
   return (
     <aside className="sidebar" aria-label={t('sidebar.label')}>
@@ -161,6 +164,27 @@ export function Sidebar({ sessions, models = [], activeId, username, creating, s
             options={['system', 'dark', 'light'].map((theme) => [theme, t(`settings.theme.${theme}`)])}
             onChange={(theme) => onSetting({ theme })}
           />
+          {canNotify ? (
+            <Choice
+              label={t('settings.notifications')}
+              value={settings.notifications ? 'on' : 'off'}
+              options={[
+                ['off', t('settings.off')],
+                ['on', t('settings.on')],
+              ]}
+              onChange={(value) => onNotifications(value === 'on')}
+            />
+          ) : null}
+          {install === 'available' || install === 'ios' ? (
+            <button type="button" className="text-button install-item" onClick={onInstall}>
+              {t('install.item')}
+            </button>
+          ) : null}
+          {note ? (
+            <p className="settings-note" role="status">
+              {note}
+            </p>
+          ) : null}
         </div>
         <div className="account">
           <span className="account-name">{username}</span>
