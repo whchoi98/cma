@@ -1,0 +1,177 @@
+# CMA Desk web server on icn-eks-01: namespace, service account, Deployment, Service,
+# PodDisruptionBudget and the Ingress that makes the internal ALB.
+#
+# A template: scripts/deploy.sh web fills the ${...} variables with envsubst and pipes the
+# result to kubectl. The filled text holds real identifiers and the origin-verify value, so
+# it is never written to a file.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cma-desk
+  labels:
+    app.kubernetes.io/part-of: cma-desk
+---
+# The Pod Identity association of cma-desk-core names this service account.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cma-desk-web
+  namespace: cma-desk
+  labels:
+    app.kubernetes.io/part-of: cma-desk
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cma-desk-web
+  namespace: cma-desk
+  labels:
+    app.kubernetes.io/name: cma-desk-web
+    app.kubernetes.io/part-of: cma-desk
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cma-desk-web
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cma-desk-web
+        app.kubernetes.io/part-of: cma-desk
+    spec:
+      serviceAccountName: cma-desk-web
+      terminationGracePeriodSeconds: 30
+      # The general node pool launches nodes in private subnets only.
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        karpenter.sh/nodepool: general
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: cma-desk-web
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ${IMAGE}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - { name: AWS_REGION, value: ap-northeast-2 }
+            - { name: WEB_SEARCH_REGION, value: ap-northeast-1 }
+            - { name: TABLE_NAME, value: "${TABLE_NAME}" }
+            - { name: BUCKET_NAME, value: "${BUCKET_NAME}" }
+            - { name: RUNTIME_ARN, value: "${RUNTIME_ARN}" }
+            - { name: COGNITO_DOMAIN, value: "${COGNITO_DOMAIN}" }
+            - { name: COGNITO_CLIENT_ID, value: "${COGNITO_CLIENT_ID}" }
+            - { name: COGNITO_USER_POOL_ID, value: "${COGNITO_USER_POOL_ID}" }
+            - { name: COOKIE_KEY_SECRET_ID, value: "${COOKIE_KEY_SECRET_ID}" }
+            - { name: PUBLIC_BASE_URL, value: "${PUBLIC_BASE_URL}" }
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # The server reads the agent ID and the cookie key before it listens.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cma-desk-web
+  namespace: cma-desk
+  labels:
+    app.kubernetes.io/part-of: cma-desk
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: cma-desk-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cma-desk-web
+  namespace: cma-desk
+  labels:
+    app.kubernetes.io/part-of: cma-desk
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cma-desk-web
+---
+# The internal ALB. Its security groups are named here and the controller adds no rule to
+# any group. Only a request that carries the header CloudFront adds reaches the Pods; every
+# other request ends at the listener's default action, a 403.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cma-desk-web
+  namespace: cma-desk
+  labels:
+    app.kubernetes.io/part-of: cma-desk
+  annotations:
+    alb.ingress.kubernetes.io/load-balancer-name: cma-desk-icn-private
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    alb.ingress.kubernetes.io/subnets: ${ALB_SUBNET_IDS}
+    alb.ingress.kubernetes.io/security-groups: '${ALB_SG_ID},${ALB_BACKEND_SG_ID}'
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: 'false'
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=120,routing.http.drop_invalid_header_fields.enabled=true
+    alb.ingress.kubernetes.io/tags: Project=cma-desk
+    alb.ingress.kubernetes.io/conditions.cma-desk-web: '[{"field":"http-header","httpHeaderConfig":{"httpHeaderName":"X-Origin-Verify","values":["${ORIGIN_VERIFY}"]}}]'
+    alb.ingress.kubernetes.io/actions.deny: '{"type":"fixed-response","fixedResponseConfig":{"contentType":"text/plain","statusCode":"403","messageBody":"Forbidden"}}'
+spec:
+  ingressClassName: alb
+  defaultBackend:
+    service:
+      name: deny
+      port:
+        name: use-annotation
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cma-desk-web
+                port:
+                  name: http

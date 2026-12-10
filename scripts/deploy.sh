@@ -186,6 +186,111 @@ cmd_agent() {
   node "$CMA_ROOT/agent/sync.mjs"
 }
 
+# The variables infra/k8s/web.yaml takes. envsubst replaces these and nothing else.
+WEB_VARS='${IMAGE} ${TABLE_NAME} ${BUCKET_NAME} ${RUNTIME_ARN} ${COGNITO_DOMAIN} ${COGNITO_CLIENT_ID} ${COGNITO_USER_POOL_ID} ${COOKIE_KEY_SECRET_ID} ${PUBLIC_BASE_URL} ${ALB_SUBNET_IDS} ${ALB_SG_ID} ${ALB_BACKEND_SG_ID} ${ORIGIN_VERIFY}'
+WEB_NAMESPACE="cma-desk"
+WEB_ALB_NAME="cma-desk-icn-private"
+
+kube() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+
+# stack_parameter <stack> <key> -> the value the stack was last deployed with, or nothing
+stack_parameter() {
+  local value
+  value=$(aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name "$1" \
+    --query "Stacks[0].Parameters[?ParameterKey=='$2'].ParameterValue | [0]" --output text 2>/dev/null)
+  [ "$value" = "None" ] && value=""
+  printf '%s' "$value"
+}
+
+# push_web_image <repository-uri> <tag>: builds web/ and pushes it, unless the repository
+# already holds the tag (its tags are immutable).
+push_web_image() {
+  local repository=$1 tag=$2
+  local registry=${repository%%/*} name=${repository#*/}
+  if aws ecr describe-images --region "$AWS_REGION" --repository-name "$name" --image-ids "imageTag=$tag" >/dev/null 2>&1; then
+    echo "image tag $tag is already in the repository; not building again"
+    return 0
+  fi
+  docker buildx build --builder default --platform linux/arm64 --load -t "$repository:$tag" "$CMA_ROOT/web" >&2
+  aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry" >&2
+  docker push "$repository:$tag" >&2
+  echo "pushed image tag $tag"
+}
+
+# Prints infra/k8s/web.yaml with its variables filled. The text holds the origin-verify
+# value: pipe it to kubectl, never to a file or the terminal.
+web_manifest() {
+  local origin_verify public_url
+  origin_verify=$(aws secretsmanager get-secret-value --region "$AWS_REGION" \
+    --secret-id "$(stack_output "$CORE_STACK" OriginVerifySecretArn)" --query SecretString --output text 2>/dev/null)
+  # letters and digits only: the value goes into JSON inside a YAML string
+  if ! [[ "$origin_verify" =~ ^[A-Za-z0-9]{32,}$ ]]; then
+    echo "the origin-verify secret could not be read or has an unexpected form" >&2
+    return 1
+  fi
+  # the address the Cognito client allows; until the edge stack exists there is none
+  public_url=$(stack_parameter "$CORE_STACK" PublicBaseUrl)
+  IMAGE=$1 \
+  TABLE_NAME=$(stack_output "$CORE_STACK" TableName) \
+  BUCKET_NAME=$(stack_output "$CORE_STACK" BucketName) \
+  RUNTIME_ARN=$(stack_output "$CORE_STACK" RuntimeArn) \
+  COGNITO_DOMAIN=$(stack_output "$CORE_STACK" CognitoDomain) \
+  COGNITO_CLIENT_ID=$(stack_output "$CORE_STACK" UserPoolClientId) \
+  COGNITO_USER_POOL_ID=$(stack_output "$CORE_STACK" UserPoolId) \
+  COOKIE_KEY_SECRET_ID=$(stack_output "$CORE_STACK" CookieKeySecretArn) \
+  PUBLIC_BASE_URL=${public_url:-https://pending.invalid} \
+  ALB_SUBNET_IDS=$ALB_SUBNET_IDS \
+  ALB_SG_ID=$(stack_output "$CORE_STACK" AlbSecurityGroupId) \
+  ALB_BACKEND_SG_ID=$ALB_BACKEND_SG_ID \
+  ORIGIN_VERIFY=$origin_verify \
+    envsubst "$WEB_VARS" < "$CMA_ROOT/infra/k8s/web.yaml"
+}
+
+# Builds and pushes the web image, applies the manifest and waits for the Pods and the ALB.
+# The image tag is the short hash of the last commit that changed web/, so a deploy that
+# changes only settings uses the image the repository already has.
+cmd_web() {
+  local repository tag image key
+  for key in WebRepositoryUri TableName BucketName RuntimeArn CognitoDomain UserPoolClientId UserPoolId CookieKeySecretArn AlbSecurityGroupId OriginVerifySecretArn; do
+    if [ -z "$(stack_output "$CORE_STACK" "$key")" ]; then echo "deploy core and runner first: $key is missing" >&2; return 1; fi
+  done
+  repository=$(stack_output "$CORE_STACK" WebRepositoryUri)
+  tag=$(git -C "$CMA_ROOT" log -1 --format=%h -- web)
+  image="$repository:$tag"
+
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    echo "dry run: image tag $tag is not built or pushed"
+    if kube get namespace "$WEB_NAMESPACE" >/dev/null 2>&1; then
+      web_manifest "$image" | kube apply --dry-run=server -f -
+    else
+      # The server cannot try objects in a namespace that does not exist yet. It tries the
+      # Namespace; the rest is checked here against the cluster's schema.
+      echo "namespace $WEB_NAMESPACE does not exist yet: server dry run for the Namespace, strict client validation for the rest"
+      kube create namespace "$WEB_NAMESPACE" --dry-run=server
+      web_manifest "$image" | kube apply --dry-run=client --validate=strict -f -
+    fi
+    return 0
+  fi
+
+  if [ -n "$(git -C "$CMA_ROOT" status --porcelain -- web)" ]; then
+    echo "web/ has uncommitted changes. The image tag names a commit, so commit first." >&2
+    return 1
+  fi
+  push_web_image "$repository" "$tag"
+  web_manifest "$image" | kube apply -f -
+  kube -n "$WEB_NAMESPACE" rollout status deployment/cma-desk-web --timeout=300s
+
+  local address="" i
+  for i in $(seq 1 36); do
+    address=$(kube -n "$WEB_NAMESPACE" get ingress cma-desk-web -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null)
+    [ -n "$address" ] && break
+    sleep 5
+  done
+  if [ -z "$address" ]; then echo "the Ingress has no ALB address after 3 minutes" >&2; return 1; fi
+  echo "pods running: $(kube -n "$WEB_NAMESPACE" get pods -l app.kubernetes.io/name=cma-desk-web --field-selector=status.phase=Running -o name | wc -l)"
+  echo "ALB address: ${address%%-*}-$WEB_ALB_NAME-….${address#*.}"
+}
+
 cmd_status() {
   printf '%-22s %-16s %s\n' "$CORE_STACK" "$AWS_REGION" "$(stack_status "$CORE_STACK" "$AWS_REGION")"
   printf '%-22s %-16s %s\n' "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION" "$(stack_status "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION")"
@@ -214,7 +319,8 @@ main() {
     skills) cmd_skills ;;
     status) cmd_status ;;
     agent) cmd_agent ;;
-    web|edge|callback)
+    web) cmd_web ;;
+    edge|callback)
       echo "'$command' is not implemented yet." >&2; exit 2 ;;
     *)
       echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;

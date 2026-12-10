@@ -1,0 +1,8 @@
+# The image is built from the lock file and the sources only.
+node_modules
+dist
+tests
+Dockerfile
+.dockerignore
+.env*
+*.log
