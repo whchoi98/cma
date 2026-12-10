@@ -117,6 +117,10 @@ cmd_core() {
     "$@"
 }
 
+cmd_web_search() {
+  deploy_stack "$WEB_SEARCH_STACK" "$CMA_ROOT/infra/web-search.yaml" "$WEB_SEARCH_REGION"
+}
+
 cmd_status() {
   printf '%-22s %-16s %s\n' "$CORE_STACK" "$AWS_REGION" "$(stack_status "$CORE_STACK" "$AWS_REGION")"
   printf '%-22s %-16s %s\n' "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION" "$(stack_status "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION")"
@@ -140,8 +144,9 @@ main() {
 
   case "$command" in
     core) cmd_core ;;
+    web-search) cmd_web_search ;;
     status) cmd_status ;;
-    web-search|runner|skills|agent|web|edge|callback)
+    runner|skills|agent|web|edge|callback)
       echo "'$command' is not implemented yet." >&2; exit 2 ;;
     *)
       echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;
