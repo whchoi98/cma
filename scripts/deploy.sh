@@ -152,6 +152,17 @@ cmd_runner() {
   wait_runtime_ready "$(stack_output "$CORE_STACK" RuntimeArn)"
 }
 
+# Uploads skills/ to the data bucket. Sessions started afterwards read the new files.
+cmd_skills() {
+  local bucket dry=()
+  bucket=$(stack_output "$CORE_STACK" BucketName)
+  if [ -z "$bucket" ]; then echo "deploy core first: BucketName is missing" >&2; return 1; fi
+  [ "${DRY_RUN:-0}" = 1 ] && dry=(--dryrun)
+  aws s3 sync "$CMA_ROOT/skills/" "s3://$bucket/skills/" --region "$AWS_REGION" --delete --no-progress \
+    --exclude 'tests/*' --exclude '*/__pycache__/*' --exclude '*.pyc' "${dry[@]}" \
+    | sed -E "s#s3://$bucket/#s3://<bucket>/#g; s#$CMA_ROOT/##g"
+}
+
 cmd_status() {
   printf '%-22s %-16s %s\n' "$CORE_STACK" "$AWS_REGION" "$(stack_status "$CORE_STACK" "$AWS_REGION")"
   printf '%-22s %-16s %s\n' "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION" "$(stack_status "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION")"
@@ -177,8 +188,9 @@ main() {
     core) cmd_core ;;
     web-search) cmd_web_search ;;
     runner) cmd_runner ;;
+    skills) cmd_skills ;;
     status) cmd_status ;;
-    skills|agent|web|edge|callback)
+    agent|web|edge|callback)
       echo "'$command' is not implemented yet." >&2; exit 2 ;;
     *)
       echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;
