@@ -6,7 +6,9 @@ import * as api from './api.js';
 import { parseSlash, skillMessage } from './commands.js';
 import { resultText } from './format.js';
 import { errorText, t } from './i18n.js';
-import { helpNote, mcpNote, modelNotice, skillsNote, statusNote, unknownNote, usageNote } from './notes.js';
+import { helpNote, mcpNote, modeLabel, modelNotice, skillsNote, statusNote, unknownNote, usageNote } from './notes.js';
+import { PermissionDialog } from './PermissionDialog.jsx';
+import { choiceToBody, createAnswerGate, decide, nextMode } from './permission.js';
 import { Prompt } from './Prompt.jsx';
 import { Sidebar, titleOf } from './Sidebar.jsx';
 import { fromEvents, initialState, reduce } from './state.js';
@@ -15,6 +17,7 @@ import { SignIn, StartBox, Transcript } from './Transcript.jsx';
 const NARROW = '(max-width: 759.98px)';
 const TOUCH = '(hover: none) and (pointer: coarse)';
 const NEAR_BOTTOM = 80; // px from the end within which new rows keep the view at the end
+const HINT_MS = 4000; // how long a line under the prompt stays
 
 const idFromHash = () => /^#\/s\/([A-Za-z0-9_-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
@@ -73,12 +76,19 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true); // wide screens
   const [drawerOpen, setDrawerOpen] = useState(false); // narrow screens
   const [expandAll, setExpandAll] = useState(false);
+  const [allowTools, setAllowTools] = useState([]); // tools not to ask about again in this session
+  const [sent, setSent] = useState([]); // ids of the permission questions an answer was sent for
+  const [hint, setHint] = useState(null); // a line shown for a moment under the prompt
+  const hintTimer = useRef(null);
+  const switching = useRef(false); // a mode change is on its way
+  const gate = useRef(null); // holds permission answers until the session waits for them
   const scroller = useRef(null);
   const prompt = useRef(null);
   const atEnd = useRef(true);
   const carry = useRef(null); // { id, note?, message? } for the session that is about to open
   const live = useRef({}); // the latest values, for listeners that are attached once
-  live.current = { state, activeId, drawerOpen };
+  live.current = { state, activeId, drawerOpen, cycleMode, deliver };
+  if (!gate.current) gate.current = createAnswerGate({ send: (entry) => live.current.deliver(entry) });
 
   const fail = useCallback((error) => {
     if (error?.code !== 'unauthorized') setFailure(error?.code ?? 'internal_error');
@@ -122,6 +132,8 @@ export function App() {
     setRecord(null);
     setNotes(handed?.note ? [{ id: noteId(), at: 0, ...handed.note }] : []);
     setInputs([]);
+    setAllowTools([]);
+    setSent([]);
     atEnd.current = true;
     if (!activeId || !signedIn) return undefined;
     let open = true;
@@ -137,6 +149,7 @@ export function App() {
           if (!open) return undefined;
           setRecord(session);
           setMode(session.mode);
+          setAllowTools(session.allowTools ?? []);
           dispatch({ type: 'load', events: [...data.events, ...held] });
           held = null;
           const typed = data.events.filter((event) => event.type === 'user.message').map(resultText);
@@ -173,11 +186,27 @@ export function App() {
     };
   }, [activeId, signedIn, fail]);
 
-  // The prompt has the focus from the start, as in a terminal. Not on a phone, where the
-  // focus would bring up the keyboard over a page nobody has touched yet.
+  // Permission questions: a tool the user said not to ask about again is allowed without a
+  // word, the first of the others is asked about. A question leaves the screen as soon as
+  // its answer is sent.
+  const { auto, ask } = decide(
+    state.pending.filter((item) => !sent.includes(item.id)),
+    allowTools,
+  );
+  const autoIds = auto.map((item) => item.id).join(' ');
+  const askId = ask?.id ?? null;
   useEffect(() => {
-    if (signedIn && !window.matchMedia(TOUCH).matches) prompt.current?.focus();
-  }, [signedIn]);
+    for (const item of auto) answer(item, 1);
+  }, [autoIds]); // the ids say when the list changed
+  useEffect(() => gate.current.setWaiting(state.status !== 'running'), [state.status]);
+
+  // The prompt has the focus from the start and again after a permission question, as in a
+  // terminal. Not on a phone, where the focus would bring up the keyboard unasked.
+  useEffect(() => {
+    if (signedIn && !askId && !window.matchMedia(TOUCH).matches) prompt.current?.focus();
+  }, [signedIn, askId]);
+
+  useEffect(() => () => clearTimeout(hintTimer.current), []);
 
   // a finished turn may have given the session its title
   const status = state.status;
@@ -206,6 +235,9 @@ export function App() {
         if (live.current.drawerOpen) setDrawerOpen(false);
         else if (live.current.state.status === 'running') interrupt();
         else setDraft('');
+      } else if (event.key === 'Tab' && event.shiftKey && (document.activeElement === prompt.current || idleFocus())) {
+        event.preventDefault(); // elsewhere Shift+Tab still moves the focus back
+        live.current.cycleMode();
       } else if ((event.key.length === 1 || event.keyCode === 229) && !event.ctrlKey && !event.metaKey && !event.altKey && idleFocus()) {
         prompt.current?.focus(); // typing anywhere goes to the prompt, as in a terminal
       }
@@ -239,6 +271,54 @@ export function App() {
     } finally {
       setCreating(false);
     }
+  }
+
+  function flash(text) {
+    clearTimeout(hintTimer.current);
+    setHint(text);
+    hintTimer.current = setTimeout(() => setHint(null), HINT_MS);
+  }
+
+  // The next permission mode. An open session is told at once (its tools change); without
+  // one the mode is kept for the session that is made next. Not while the agent works.
+  async function cycleMode() {
+    if (!config || switching.current) return;
+    if (state.status === 'running') {
+      flash(t('mode.running'));
+      return;
+    }
+    const next = nextMode(mode, config.modes);
+    if (next === mode) return;
+    if (!activeId) {
+      setMode(next);
+      return;
+    }
+    switching.current = true;
+    try {
+      setMode((await api.setMode(activeId, next)).mode);
+    } catch (error) {
+      if (error.code === 'session_running') flash(t('mode.running'));
+      else fail(error);
+    } finally {
+      switching.current = false;
+    }
+  }
+
+  // The answer to a permission question: 1 yes, 2 yes and don't ask again, 3 no. The
+  // question leaves the screen at once; the answer goes out when the session waits for it.
+  function answer(item, choice, denyMessage) {
+    setSent((list) => [...list, item.id]);
+    if (choice === 2) setAllowTools((list) => [...new Set([...list, item.key])]);
+    gate.current.submit({ session: activeId, item, body: choiceToBody(item, choice, denyMessage) });
+  }
+
+  // If an answer cannot be sent, the question comes back.
+  function deliver({ session, item, body }) {
+    api.confirm(session, body).catch((error) => {
+      fail(error);
+      setSent((list) => list.filter((id) => id !== item.id));
+      setAllowTools((list) => list.filter((key) => key !== item.key)); // asked again, not allowed without a word again
+    });
   }
 
   async function signOut() {
@@ -313,6 +393,35 @@ export function App() {
 
   const sidebarShown = signedIn && (narrow() ? drawerOpen : sidebarOpen);
 
+  // the line under the prompt: a hint on the left, the model and the permission mode on the right
+  const foot = (
+    <div className="prompt-foot">
+      <span role="status">{hint ?? t('prompt.shortcuts')}</span>
+      <span>
+        {model?.label}
+        {mode ? (
+          <>
+            {' · '}
+            <button
+              type="button"
+              className={`mode-switch${mode === 'bypass' ? ' is-warn' : ''}`}
+              title={t('mode.switch')}
+              onClick={() => {
+                cycleMode();
+                if (!window.matchMedia(TOUCH).matches) prompt.current?.focus(); // the caret stays in the prompt
+              }}
+            >
+              {modeLabel(mode)}
+            </button>
+            <span className="foot-keys" aria-hidden="true">
+              {' (⇧⇥)'}
+            </span>
+          </>
+        ) : null}
+      </span>
+    </div>
+  );
+
   return (
     <div className={`app${signedIn && sidebarOpen ? '' : ' is-collapsed'}${drawerOpen ? ' is-drawer' : ''}`}>
       {signedIn ? (
@@ -363,12 +472,16 @@ export function App() {
           ) : null}
           {signedIn ? (
             <div className="dock">
-              <Prompt value={draft} onChange={setDraft} onSubmit={submit} onStop={interrupt} history={inputs} skills={skills} running={state.status === 'running'} inputRef={prompt}>
-                <div className="prompt-foot">
-                  <span>{t('prompt.shortcuts')}</span>
-                  <span>{model?.label}</span>
-                </div>
-              </Prompt>
+              {ask ? (
+                <>
+                  <PermissionDialog key={ask.id} pending={ask} canRemember={(config?.askable ?? []).includes(ask.key)} onChoice={(choice, denyMessage) => answer(ask, choice, denyMessage)} />
+                  {foot}
+                </>
+              ) : (
+                <Prompt value={draft} onChange={setDraft} onSubmit={submit} onStop={interrupt} history={inputs} skills={skills} running={state.status === 'running'} inputRef={prompt}>
+                  {foot}
+                </Prompt>
+              )}
             </div>
           ) : null}
         </div>

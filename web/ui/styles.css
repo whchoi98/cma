@@ -542,6 +542,46 @@ button {
   color: var(--dim);
 }
 
+/* ---------- the permission question ---------- */
+
+/* It stands where the prompt stands, in the color of a question. */
+.ask {
+  padding: 0.35em 1.5ch;
+  border: 1px solid var(--ask);
+  border-radius: 6px;
+}
+.ask-title {
+  color: var(--strong);
+  font-weight: 700;
+}
+/* the whole command, as it would run; a long one scrolls inside the box */
+.ask-call {
+  max-height: 40vh;
+  margin: 0;
+  padding-left: 2ch;
+  overflow-y: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-reason {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+}
+.ask-reason input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.ask-reason input::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+
 /* ---------- the prompt ---------- */
 
 /* The prompt follows the last line, as in a terminal, and stays at the bottom edge once
@@ -645,9 +685,30 @@ button {
 }
 
 /* a text area under 16px makes iOS zoom the page on focus */
+.mode-switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.mode-switch:hover {
+  color: var(--fg);
+}
+.mode-switch.is-warn {
+  color: var(--warn);
+  font-weight: 700;
+}
+
 @media (hover: none) and (pointer: coarse) {
-  .prompt-box {
+  .prompt-box,
+  .ask-reason {
     font-size: 1rem;
+  }
+  /* no Shift+Tab on a phone: the mode name itself is the button */
+  .foot-keys {
+    display: none;
   }
 }
 

@@ -1,10 +1,10 @@
 // A list to pick one item from with the keyboard, drawn the way a terminal draws it: `❯`
 // before the item the arrows are on. Up and down move, Enter picks, a digit picks that
-// item, Esc cancels. It takes the focus when it appears.
+// item, Esc cancels. It takes the focus when it appears. `hint` is the line of keys under it.
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n.js';
 
-export function Picker({ options, onPick, onCancel, label }) {
+export function Picker({ options, onPick, onCancel, label, hint = true }) {
   const [active, setActive] = useState(0);
   const box = useRef(null);
 
@@ -46,7 +46,7 @@ export function Picker({ options, onPick, onCancel, label }) {
           </span>
         </div>
       ))}
-      <div className="picker-hint">{t('picker.hint')}</div>
+      {hint ? <div className="picker-hint">{t('picker.hint')}</div> : null}
     </div>
   );
 }

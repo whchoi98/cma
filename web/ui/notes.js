@@ -16,6 +16,7 @@ const SHORTCUTS = [
   ['Esc', 'help.key.esc'],
   ['/', 'help.key.slash'],
   ['Tab', 'help.key.tab'],
+  ['Shift+Tab', 'help.key.mode'],
   ['Ctrl+O', 'help.key.expand'],
 ];
 
