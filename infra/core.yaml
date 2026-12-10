@@ -214,11 +214,16 @@ Resources:
                   - bedrock-agentcore:GetWorkloadAccessToken
                   - bedrock-agentcore:GetWorkloadAccessTokenForJWT
                 Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default*"
-              # The tool runner's connection back to the session it runs for.
-              - Sid: ConnectToTheSession
+              # The tool runner's connection back to the session it runs for. On platform version
+              # V2, AgentCore sets aws:AgentCoreRuntimeSourceSid to that session's ID, so a command
+              # in one session's container cannot connect as the tool runner of another session.
+              - Sid: ConnectToItsOwnSession
                 Effect: Allow
                 Action: bedrock:CreateAnthropicSessionConnection
-                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/*/anthropic-session/*"
+                Resource: !Join
+                  - ""
+                  - - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default/anthropic-session/"
+                    - "${aws:AgentCoreRuntimeSourceSid}"
         # Every session on the runtime shares this role, so this policy is what keeps each session
         # to its own folder. On platform version V2, AgentCore sets aws:AgentCoreRuntimeSourceSid
         # to the session's ID, the same ID {session_id} names in a mount.
