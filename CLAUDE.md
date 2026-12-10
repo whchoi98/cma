@@ -28,6 +28,7 @@ scripts/check-identifiers.sh --all           # 추적 중인 모든 파일의 �
 bash scripts/tests/check-identifiers.test.sh # 점검 스크립트의 테스트
 bash scripts/tests/deploy.test.sh            # 배포 스크립트(web, rotate-origin)의 테스트. 가짜 CLI로 실행한다
 bash scripts/tests/cleanup.test.sh           # 정리 스크립트의 테스트. 가짜 CLI로 실행한다
+bash scripts/tests/create-user.test.sh       # 사용자 생성 스크립트의 테스트. 가짜 CLI와 script(1)의 가상 터미널로 실행한다
 cd web && npm test                           # 웹 서버와 화면 로직의 테스트
 cd web && CMA_UI_PLAYWRIGHT=<playwright-core 폴더> npm run test:browser  # 브라우저 테스트
 bash skills/tests/test_scripts.sh            # Skill 스크립트의 테스트

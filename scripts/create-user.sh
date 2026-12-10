@@ -13,8 +13,10 @@ set -u
 load_env || exit 1
 
 user=${1:-}
-if ! [[ "$user" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
-  echo "usage: $0 <user name>   (letters, digits, dot, underscore and hyphen)" >&2
+# "@" lets the name have the form of an email address. The pool has no email alias, so the
+# name is stored as typed and nothing is sent to that address.
+if ! [[ "$user" =~ ^[A-Za-z0-9._@-]{1,64}$ ]]; then
+  echo "usage: $0 <user name>   (letters, digits, dot, underscore, hyphen and @)" >&2
   exit 2
 fi
 if [ ! -t 0 ]; then
