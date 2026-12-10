@@ -124,22 +124,33 @@ elb_info=$(awsr ec2 describe-subnets --filters "Name=vpc-id,Values=$vpc_id" "Nam
   | jq -r '.Subnets[] | "\(.SubnetId) \(.AvailabilityZone)"' | sort -k2)
 elb_count=0
 elb_public=0
-all_elb_subnets=""
+elb_azs=""
+# The ALB takes one tagged subnet in every AZ, not only the AZs that have a node now:
+# Karpenter starts nodes in any AZ of the node pool, and a Pod in an AZ the ALB does not
+# cover gets no traffic.
 while read -r subnet az; do
   [ -n "$subnet" ] || continue
   elb_count=$((elb_count + 1))
   [ "$(default_route_kind "$subnet")" = igw ] && elb_public=$((elb_public + 1))
-  all_elb_subnets="$all_elb_subnets,$subnet"
-  case " $node_azs " in *" $az "*) alb_subnets="$alb_subnets,$subnet" ;; esac
+  case " $elb_azs " in
+    *" $az "*) ;;
+    *) elb_azs="$elb_azs $az"; alb_subnets="$alb_subnets,$subnet" ;;
+  esac
 done <<< "$elb_info"
 alb_subnets=${alb_subnets#,}
-all_elb_subnets=${all_elb_subnets#,}
-# fall back to every tagged subnet when fewer than two share an AZ with a node
-case "$alb_subnets" in *,*) ;; *) alb_subnets=$all_elb_subnets ;; esac
 if [ "$elb_count" -ge 2 ] && [ "$elb_public" = 0 ]; then
   pass "$elb_count private subnets carry the internal-elb tag"
 else
   fail "internal-elb subnets: $elb_count found, $elb_public of them public (need two or more, all private)"
+fi
+uncovered=""
+for az in $node_azs; do
+  case " $elb_azs " in *" $az "*) ;; *) uncovered="$uncovered $az" ;; esac
+done
+if [ -z "$uncovered" ]; then
+  pass "the ALB subnets cover $(echo "$elb_azs" | wc -w) AZs, every AZ that has a node of the node pool among them"
+else
+  fail "nodes of the node pool run in AZs without an internal-elb subnet:$uncovered"
 fi
 
 # 6. CloudFront VPC origin service security group
