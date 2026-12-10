@@ -163,6 +163,29 @@ cmd_skills() {
     | sed -E "s#s3://$bucket/#s3://<bucket>/#g; s#$CMA_ROOT/##g"
 }
 
+# Exports the stack outputs the Node.js scripts (agent sync, verification scripts) read.
+export_cma_env() {
+  export AWS_REGION
+  CMA_RUNTIME_ARN=$(stack_output "$CORE_STACK" RuntimeArn)
+  CMA_SESSION_ROLE_ARN=$(stack_output "$CORE_STACK" SessionRoleArn)
+  CMA_SEOUL_GATEWAY_ARN=$(stack_output "$CORE_STACK" SeoulGatewayArn)
+  CMA_WEB_GATEWAY_ARN=$(stack_output "$WEB_SEARCH_STACK" GatewayArn "$WEB_SEARCH_REGION")
+  CMA_BUCKET=$(stack_output "$CORE_STACK" BucketName)
+  export CMA_RUNTIME_ARN CMA_SESSION_ROLE_ARN CMA_SEOUL_GATEWAY_ARN CMA_WEB_GATEWAY_ARN CMA_BUCKET
+  # The SDK prefers this token over SigV4; CMA needs the role session.
+  unset AWS_BEARER_TOKEN_BEDROCK
+}
+
+# Creates the CMA agent, or updates it, and stores its ID in SSM.
+cmd_agent() {
+  export_cma_env
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "dry run: would create or update the agent 'cma-desk' and write /cma-desk/agent-id"
+    return 0
+  fi
+  node "$CMA_ROOT/agent/sync.mjs"
+}
+
 cmd_status() {
   printf '%-22s %-16s %s\n' "$CORE_STACK" "$AWS_REGION" "$(stack_status "$CORE_STACK" "$AWS_REGION")"
   printf '%-22s %-16s %s\n' "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION" "$(stack_status "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION")"
@@ -190,7 +213,8 @@ main() {
     runner) cmd_runner ;;
     skills) cmd_skills ;;
     status) cmd_status ;;
-    agent|web|edge|callback)
+    agent) cmd_agent ;;
+    web|edge|callback)
       echo "'$command' is not implemented yet." >&2; exit 2 ;;
     *)
       echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;

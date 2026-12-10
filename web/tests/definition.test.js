@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildAgentDefinition, AGENT_NAME } from '../../agent/definition.mjs';
+import { toolsForMode } from '../modes.js';
+
+const input = {
+  sessionRoleArn: 'arn:aws:iam::111122223333:role/cma-desk-session-role',
+  seoulGatewayArn: 'arn:aws:bedrock-agentcore:ap-northeast-2:111122223333:gateway/cma-desk-seoul-x',
+  webGatewayArn: 'arn:aws:bedrock-agentcore:ap-northeast-1:111122223333:gateway/cma-desk-web-search-x',
+  bucket: 'b',
+  system: 'prompt',
+};
+
+test('definition names two gateways, three toolsets and the skills mount', () => {
+  const d = buildAgentDefinition(input);
+  assert.equal(d.name, 'cma-desk');
+  assert.equal(AGENT_NAME, 'cma-desk');
+  assert.equal(d.model, 'global.anthropic.claude-sonnet-5-5');
+  assert.deepEqual(d.execution_identity, { type: 'aws_role', role_arn: input.sessionRoleArn });
+  assert.equal(d.system, 'prompt');
+  assert.deepEqual(d.mcp_servers, [
+    { type: 'aws_agentcore_gateway', name: 'seoul', gateway_arn: input.seoulGatewayArn },
+    { type: 'aws_agentcore_gateway', name: 'web', gateway_arn: input.webGatewayArn },
+  ]);
+  assert.deepEqual(d.tools, toolsForMode('ask'));
+  assert.deepEqual(d.skills, [{ type: 's3_mount', s3_uri: 's3://b/skills/', region: 'ap-northeast-2', mount_path: '/mnt/skills' }]);
+});
+
+test('definition refuses a missing value', () => {
+  for (const key of Object.keys(input)) {
+    assert.throws(() => buildAgentDefinition({ ...input, [key]: '' }), new RegExp(key));
+  }
+});
+
+test('system prompt covers the rules of the design', () => {
+  const prompt = readFileSync(new URL('../../agent/system-prompt.md', import.meta.url), 'utf8');
+  for (const needle of ['한국어', 'seoul___', 'web___WebSearch', '출처', '/mnt/outputs', '/mnt/workspace', '/mnt/skills']) {
+    assert.ok(prompt.includes(needle), `system prompt mentions ${needle}`);
+  }
+  assert.ok(prompt.length < 6000, 'system prompt stays short');
+});

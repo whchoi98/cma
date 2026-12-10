@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MODELS, MODES, MODE_LABELS, ASKABLE, toolsForMode, nextMode, modelById, modelByKey } from '../modes.js';
+
+const toolset = (tools) => tools.find((x) => x.type === 'agent_toolset_20260401');
+const mcp = (tools, name) => tools.find((x) => x.mcp_server_name === name);
+const configs = (tools) => toolset(tools).configs.map((c) => [c.name, c.permission_policy.type]);
+
+test('ask mode asks for bash, write, edit and web search', () => {
+  const t = toolsForMode('ask');
+  assert.equal(toolset(t).default_config.permission_policy.type, 'always_allow');
+  assert.deepEqual(configs(t), [['bash', 'always_ask'], ['write', 'always_ask'], ['edit', 'always_ask']]);
+  assert.equal(mcp(t, 'seoul').default_config.permission_policy.type, 'always_allow');
+  assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_ask');
+});
+
+test('auto mode uses auto for bash, write, edit and allows web search', () => {
+  const t = toolsForMode('auto');
+  assert.deepEqual(configs(t), [['bash', 'auto'], ['write', 'auto'], ['edit', 'auto']]);
+  assert.equal(mcp(t, 'seoul').default_config.permission_policy.type, 'always_allow');
+  assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_allow');
+});
+
+test('bypass mode allows everything', () => {
+  const t = toolsForMode('bypass');
+  assert.equal(toolset(t).default_config.permission_policy.type, 'always_allow');
+  assert.deepEqual(configs(t), [['bash', 'always_allow'], ['write', 'always_allow'], ['edit', 'always_allow']]);
+  assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_allow');
+});
+
+test('allowTools turns one tool to always_allow in ask mode', () => {
+  const t = toolsForMode('ask', ['bash', 'mcp:web']);
+  assert.deepEqual(configs(t), [['bash', 'always_allow'], ['write', 'always_ask'], ['edit', 'always_ask']]);
+  assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_allow');
+});
+
+test('allowTools turns an auto tool to always_allow in auto mode', () => {
+  assert.deepEqual(configs(toolsForMode('auto', ['write'])), [['bash', 'auto'], ['write', 'always_allow'], ['edit', 'auto']]);
+});
+
+test('allowTools ignores a name that is not askable', () => {
+  assert.deepEqual(toolsForMode('ask', ['read', 'mcp:seoul', '__proto__']), toolsForMode('ask'));
+});
+
+test('every toolset is enabled and no config names web_fetch or web_search', () => {
+  for (const mode of MODES) {
+    const t = toolsForMode(mode);
+    assert.equal(t.length, 3);
+    assert.ok(t.every((x) => x.default_config.enabled === true));
+    assert.ok(toolset(t).configs.every((c) => c.enabled === true && !['web_fetch', 'web_search'].includes(c.name)));
+  }
+});
+
+test('unknown mode throws', () => assert.throws(() => toolsForMode('plan'), /unknown mode/));
+
+test('nextMode cycles within allowed modes', () => {
+  assert.equal(nextMode('ask', ['ask', 'auto', 'bypass']), 'auto');
+  assert.equal(nextMode('bypass', ['ask', 'auto', 'bypass']), 'ask');
+  assert.equal(nextMode('ask', ['ask', 'auto']), 'auto');
+  assert.equal(nextMode('auto', ['ask', 'auto']), 'ask');
+});
+
+test('nextMode from a mode that is not allowed goes to the first allowed one', () => {
+  assert.equal(nextMode('bypass', ['ask', 'auto']), 'ask');
+});
+
+test('models: three, Sonnet is the default, lookups by id and key', () => {
+  assert.deepEqual(MODELS.map((m) => m.id), ['global.anthropic.claude-opus-5-5', 'global.anthropic.claude-sonnet-5-5', 'global.anthropic.claude-haiku-5-5']);
+  assert.deepEqual(MODELS.filter((m) => m.default).map((m) => m.key), ['sonnet']);
+  assert.equal(modelById('global.anthropic.claude-haiku-5-5').label, 'Haiku 5.5');
+  assert.equal(modelByKey('opus').id, 'global.anthropic.claude-opus-5-5');
+  assert.equal(modelById('claude-3'), undefined);
+  assert.equal(modelByKey('constructor'), undefined);
+});
+
+test('mode names and askable keys', () => {
+  assert.deepEqual(MODES, ['ask', 'auto', 'bypass']);
+  assert.deepEqual(MODE_LABELS, { ask: 'ask permissions', auto: 'auto mode', bypass: 'bypass permissions' });
+  assert.deepEqual(ASKABLE, ['bash', 'write', 'edit', 'mcp:web']);
+});
