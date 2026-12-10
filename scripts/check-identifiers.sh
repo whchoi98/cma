@@ -44,6 +44,11 @@ skip() {
   return 1
 }
 
+# --staged reads what is in the index, --all reads the working tree
+read_file() {
+  if [ "$mode" = "--staged" ]; then git show ":$1" 2>/dev/null; else cat "$1"; fi
+}
+
 if [ "$mode" = "--staged" ]; then
   files=$(git diff --cached --name-only --diff-filter=ACMR)
 else
@@ -54,12 +59,10 @@ hits=0
 while IFS= read -r file; do
   [ -n "$file" ] || continue
   skip "$file" && continue
-  if [ "$mode" = "--staged" ]; then
-    content=$(git show ":$file" 2>/dev/null | sed -E "s/($allow)/EXAMPLE-ACCOUNT/g")
-  else
-    [ -f "$file" ] || continue
-    content=$(sed -E "s/($allow)/EXAMPLE-ACCOUNT/g" "$file")
-  fi
+  if [ "$mode" != "--staged" ] && [ ! -f "$file" ]; then continue; fi
+  # binary files (fonts, images) and empty files have nothing to read
+  if ! read_file "$file" | grep -Iq .; then continue; fi
+  content=$(read_file "$file" | sed -E "s/($allow)/EXAMPLE-ACCOUNT/g")
   while IFS=$'\t' read -r name regex; do
     [ -n "$name" ] || continue
     found=$(printf '%s\n' "$content" | grep -n -I -E -e "$regex" | cut -d: -f1)

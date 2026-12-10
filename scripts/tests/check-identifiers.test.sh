@@ -73,5 +73,13 @@ bash "$script" --staged >/dev/null 2>&1
 if [ $? = 1 ]; then pass=$((pass + 1)); echo "PASS  staged content is checked"
 else fail=$((fail + 1)); echo "FAIL  staged content is checked"; fi
 
+# A binary file (a font, an image) is skipped without a warning.
+dir="$tmp/binary"; mkdir -p "$dir" && cd "$dir" || exit 2
+git init -q . && git config user.email t@example.com && git config user.name t
+printf 'OTTO\0\0\1 account %s\0\n' "$acct" > font.otf && git add font.otf
+out=$(bash "$script" --staged 2>&1)
+if [ $? = 0 ] && [ -z "$out" ]; then pass=$((pass + 1)); echo "PASS  binary file is skipped silently"
+else fail=$((fail + 1)); echo "FAIL  binary file is skipped silently"; echo "$out" | sed 's/^/      /'; fi
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
