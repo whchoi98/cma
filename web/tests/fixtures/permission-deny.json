@@ -1,0 +1,220 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:58:35.891159Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "processed_at": "2026-12-10T08:58:35.891159Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "bash로 `echo hello-cma`를 실행하고 출력을 알려 주세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:58:35.969554Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:58:36.824368Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.tool_use",
+    "name": "bash",
+    "input": {
+      "command": "echo hello-cma"
+    },
+    "evaluated_permission": "ask",
+    "processed_at": "2026-12-10T08:58:37.784338Z",
+    "evaluation": {
+      "type": "always_ask"
+    }
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 7706,
+      "input_tokens": 4,
+      "output_tokens": 52
+    },
+    "processed_at": "2026-12-10T08:58:37.784363Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-10T08:58:37.835980Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:58:37.835981Z",
+    "usage": {
+      "active_seconds": 1.944823,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 7706,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "output_tokens": 52,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-10T08:58:37.835982Z",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_010",
+    "type": "user.tool_confirmation",
+    "tool_use_id": "sevt_005",
+    "result": "deny",
+    "deny_message": "사용자가 이 명령을 거부했습니다. 다른 방법을 쓰지 말고 멈추세요.",
+    "processed_at": "2026-12-10T08:58:37.957943Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:58:37.957943Z"
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "processed_at": "2026-12-10T08:58:37.957943Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_013",
+    "type": "agent.tool_result",
+    "content": [
+      {
+        "text": "Permission to use bash has been rejected. Rejection message: 사용자가 이 명령을 거부했습니다. 다른 방법을 쓰지 말고 멈추세요.",
+        "type": "text"
+      }
+    ],
+    "is_error": true,
+    "tool_use_id": "sevt_005",
+    "processed_at": "2026-12-10T08:58:37.957943Z"
+  },
+  {
+    "id": "sevt_014",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:58:38.031259Z"
+  },
+  {
+    "id": "sevt_015",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "bash 실행 권한이 거부되어 `echo hello-cma`를 실행하지 못했습니다. 그래서 알려 드릴 출력이 없습니다. 안내에 따라 다른 방법은 시도하지 않고 여기서 멈춥니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:58:39.426228Z"
+  },
+  {
+    "id": "sevt_016",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_014",
+    "model_usage": {
+      "cache_creation_input_tokens": 69,
+      "cache_read_input_tokens": 7762,
+      "input_tokens": 2,
+      "output_tokens": 94
+    },
+    "processed_at": "2026-12-10T08:58:39.426233Z"
+  },
+  {
+    "id": "sevt_017",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:58:39.453901Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_018",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:58:39.453902Z",
+    "usage": {
+      "active_seconds": 3.4407829999999997,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 69,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 15468,
+      "input_tokens": 6,
+      "list_cost": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "output_tokens": 146,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_019",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:58:39.453903Z",
+    "stop_details": null
+  }
+]

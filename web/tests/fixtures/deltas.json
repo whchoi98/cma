@@ -1,0 +1,709 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:59:05.744183Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893145393",
+    "processed_at": "2026-12-10T08:59:05.744183Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "서울의 사계절을 세 문장으로 소개해 주세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:59:05.837913Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:59:06.770427Z"
+  },
+  {
+    "type": "event_start",
+    "event": {
+      "id": "sevt_005",
+      "type": "agent.message"
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "서울은"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 사"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "계"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "절이"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 뚜"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "렷해"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "서 계"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "절마다 전"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "혀 다른 매"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "력을 보"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "여"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "줍니다. 봄"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "에"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "는 벚꽃과"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 개"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "나"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "리"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "가 여"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "의"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "도 윤중로"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "와 남"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "산을"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 물"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "들"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "이"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "고, 여름은"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 덥고 습"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "하며 장마가 이"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "어져"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 한강공"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "원에서 더"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "위를 식"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "히"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "는 사람들이 많습니다. 가"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "을에는 단풍과"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " "
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "맑은 하"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "늘이 어"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "우"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "러지고, 겨울"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "은 "
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "춥고 건조하지"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "만 눈 "
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "덮인 고"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "궁과 도심"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "의 야경"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "이 운"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "치"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": "를"
+      }
+    }
+  },
+  {
+    "type": "event_delta",
+    "event_id": "sevt_005",
+    "delta": {
+      "type": "content_delta",
+      "index": 0,
+      "content": {
+        "type": "text",
+        "text": " 더합니다."
+      }
+    }
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "서울은 사계절이 뚜렷해서 계절마다 전혀 다른 매력을 보여줍니다. 봄에는 벚꽃과 개나리가 여의도 윤중로와 남산을 물들이고, 여름은 덥고 습하며 장마가 이어져 한강공원에서 더위를 식히는 사람들이 많습니다. 가을에는 단풍과 맑은 하늘이 어우러지고, 겨울은 춥고 건조하지만 눈 덮인 고궁과 도심의 야경이 운치를 더합니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:59:09.310712Z"
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 96,
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "output_tokens": 196
+    },
+    "processed_at": "2026-12-10T08:59:09.310719Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893145393",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:59:09.340715Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:59:09.340716Z",
+    "usage": {
+      "active_seconds": 3.596534,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 96,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "output_tokens": 196,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:59:09.340717Z",
+    "stop_details": null
+  }
+]

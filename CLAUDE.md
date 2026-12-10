@@ -7,7 +7,7 @@ Claude Managed Agents for Amazon Bedrock(CMA) 에이전트를 Seoul MCP, AgentCo
 - 리전: 웹 검색 게이트웨이만 `ap-northeast-1`, 나머지는 모두 `ap-northeast-2`.
 - 이름: 자원 접두사 `cma-desk`, 런타임 `cma_desk_runner`, 네임스페이스 `cma-desk`, 에이전트 `cma-desk`, 클러스터 `icn-eks-01`.
 - 모델 ID: `global.anthropic.claude-opus-5-5`, `global.anthropic.claude-sonnet-5-5`(기본), `global.anthropic.claude-haiku-5-5`. 다른 형태의 모델 이름은 쓰지 않는다.
-- CMA 호출 헤더 값: `anthropic-version: 2023-06-01`, `anthropic-beta: managed-agents-2026-04-01`. 생성과 이벤트 전송 요청은 재시도 0회로 보낸다.
+- CMA 호출 헤더는 SDK(`@anthropic-ai/bedrock-sdk`)가 직접 추가한다(`anthropic-beta: managed-agents-2026-04-01`, `anthropic-version: 2026-10-21`). 코드에서 덮어쓰지 않는다. 생성과 이벤트 전송 요청은 재시도 0회(`{ maxRetries: 0 }`)로 보낸다.
 - Node.js 24 이상, ESM. 의존성은 정확한 버전으로 고정하고(`npm install --save-exact`) `package-lock.json`을 커밋한다.
 - 커밋: 로컬 커밋만 한다. 원격과 push는 없다. 메시지는 영어, AI 표기와 `Co-Authored-By` 없음. 코드 주석은 영어, 문서는 한국어.
 - 환경 식별자(계정 ID, ARN, CloudFront 주소, 보안 그룹과 subnet과 VPC ID, 런타임과 에이전트와 세션 ID, Cognito 풀 ID와 도메인)는 커밋하지 않는다. 실제 값은 `infra/env.local.sh`(gitignore)에만 둔다. 커밋 전에 `scripts/check-identifiers.sh`가 통과해야 한다.

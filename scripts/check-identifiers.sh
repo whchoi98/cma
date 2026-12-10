@@ -29,6 +29,7 @@ cognito-pool-id	[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]{9}([^A-Za-z0-9]|$)
 cognito-domain	[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com
 agentcore-runtime-id	(cma_desk_runner|seoul_opendata_mcp|seoul_workshop_mcp)-[A-Za-z0-9]{10}([^A-Za-z0-9]|$)
 agentcore-gateway-url	[a-z0-9-]+\.gateway\.bedrock-agentcore\.[a-z0-9-]+\.amazonaws\.com
+iam-unique-id	(^|[^A-Z0-9])(AROA|AIDA|AKIA|ASIA|AGPA|ANPA)[A-Z0-9]{16,}
 EOF
 )
 

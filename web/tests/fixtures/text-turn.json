@@ -1,0 +1,102 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:53:24.654171Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796892800889",
+    "processed_at": "2026-12-10T08:53:24.654171Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "한 문장으로 자기소개를 해 주세요",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:53:24.740539Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:53:25.482268Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "저는 서울의 실시간 도시 데이터(날씨·대기질·혼잡도·교통·따릉이·약국·부동산·문화행사 등)를 조회해 알려드리는 한국어 도우미입니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:53:26.876636Z"
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 7693,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "output_tokens": 79
+    },
+    "processed_at": "2026-12-10T08:53:26.876642Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796892800889",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:53:26.899717Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:53:26.899718Z",
+    "usage": {
+      "active_seconds": 2.245548,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 7693,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "2",
+        "currency": "USD"
+      },
+      "output_tokens": 79,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:53:26.899719Z",
+    "stop_details": null
+  }
+]

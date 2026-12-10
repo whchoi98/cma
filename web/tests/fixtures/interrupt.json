@@ -1,0 +1,128 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:58:39.732368Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "processed_at": "2026-12-10T08:58:39.732368Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "bash로 `sleep 45; echo finished`를 실행해 주세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:58:39.832147Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:58:40.639740Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.tool_use",
+    "name": "bash",
+    "input": {
+      "command": "sleep 45; echo finished",
+      "timeout_ms": 60000
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-10T08:58:41.728370Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 98,
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "output_tokens": 82
+    },
+    "processed_at": "2026-12-10T08:58:41.728412Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "agent.tool_result",
+    "content": [
+      {
+        "text": "Tool execution was interrupted before completion. Please retry.",
+        "type": "text"
+      }
+    ],
+    "is_error": true,
+    "tool_use_id": "sevt_005",
+    "processed_at": "2026-12-10T08:58:42.032141Z"
+  },
+  {
+    "id": "sevt_008",
+    "type": "user.interrupt",
+    "processed_at": "2026-12-10T08:58:42.062211Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:58:42.062211Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_010",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:58:42.062212Z",
+    "usage": {
+      "active_seconds": 2.329845,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 98,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "output_tokens": 82,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:58:42.062213Z",
+    "stop_details": null
+  }
+]

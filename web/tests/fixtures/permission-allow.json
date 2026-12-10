@@ -1,0 +1,219 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:58:29.989179Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "processed_at": "2026-12-10T08:58:29.989179Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "bash로 `echo hello-cma`를 실행하고 출력을 알려 주세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:58:30.083292Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:58:30.742587Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.tool_use",
+    "name": "bash",
+    "input": {
+      "command": "echo hello-cma"
+    },
+    "evaluated_permission": "ask",
+    "processed_at": "2026-12-10T08:58:31.774473Z",
+    "evaluation": {
+      "type": "always_ask"
+    }
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 103,
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "output_tokens": 52
+    },
+    "processed_at": "2026-12-10T08:58:31.774502Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-10T08:58:31.802681Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:58:31.802682Z",
+    "usage": {
+      "active_seconds": 1.813504,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 103,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "output_tokens": 52,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-10T08:58:31.802683Z",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_010",
+    "type": "user.tool_confirmation",
+    "tool_use_id": "sevt_005",
+    "result": "allow",
+    "processed_at": "2026-12-10T08:58:32.054359Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:58:32.054359Z"
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "processed_at": "2026-12-10T08:58:32.054359Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_013",
+    "type": "user.tool_result",
+    "content": [
+      {
+        "text": "hello-cma",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_005",
+    "processed_at": "2026-12-10T08:58:32.152655Z"
+  },
+  {
+    "id": "sevt_014",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:58:32.244719Z"
+  },
+  {
+    "id": "sevt_015",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "출력 결과는 `hello-cma`입니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:58:33.195602Z"
+  },
+  {
+    "id": "sevt_016",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_014",
+    "model_usage": {
+      "cache_creation_input_tokens": 64,
+      "cache_read_input_tokens": 7706,
+      "input_tokens": 2,
+      "output_tokens": 20
+    },
+    "processed_at": "2026-12-10T08:58:33.195610Z"
+  },
+  {
+    "id": "sevt_017",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893109351",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:58:33.222910Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_018",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:58:33.222911Z",
+    "usage": {
+      "active_seconds": 2.982057,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 167,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 15309,
+      "input_tokens": 6,
+      "list_cost": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "output_tokens": 72,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_019",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:58:33.222912Z",
+    "stop_details": null
+  }
+]

@@ -1,0 +1,147 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T08:54:41.141280Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796892880746",
+    "processed_at": "2026-12-10T08:54:41.141280Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "강남역 지금 혼잡도를 알려 주세요",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:54:41.203782Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:54:41.684437Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.mcp_tool_use",
+    "name": "seoul___get_population",
+    "input": {
+      "place": "강남역"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-10T08:54:42.733636Z",
+    "mcp_server_name": "seoul",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 92,
+      "cache_read_input_tokens": 7603,
+      "input_tokens": 4,
+      "output_tokens": 61
+    },
+    "processed_at": "2026-12-10T08:54:42.733658Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "agent.mcp_tool_result",
+    "content": [
+      {
+        "text": "{\n \"data\": {\n  \"place\": \"강남역\",\n  \"code\": \"POI014\",\n  \"congestionLevel\": \"약간 붐빔\",\n  \"congestionMessage\": \"사람들이 몰려있을 가능성이 크고 붐빈다고 느낄 수 있어요. 인구밀도가 높은 구간에서는 도보 이동시 부딪힘이 발생할 수 있어요.\",\n  \"populationMin\": 76000,\n  \"populationMax\": 78000,\n  \"malePct\": 49.3,\n  \"femalePct\": 50.7,\n  \"agePct\": {\n   \"0s\": 0.7,\n   \"10s\": 4.4,\n   \"20s\": 24.9,\n   \"30s\": 27.5,\n   \"40s\": 20.6,\n   \"50s\": 13.2,\n   \"60s\": 5.4,\n   \"70s+\": 3.3\n  },\n  \"residentPct\": 50.6,\n  \"nonResidentPct\": 49.4,\n  \"measuredAt\": \"2026-12-10 17:25\",\n  \"forecast\": []\n },\n \"asOf\": \"2026-12-10 17:25\",\n \"source\": \"OA-21778 (citydata_ppltn)\",\n \"notes\": [\n  \"실시간 인구는 통신사 집계·보정으로 약 15분 지연됩니다.\"\n ]\n}",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "mcp_tool_use_id": "sevt_005",
+    "processed_at": "2026-12-10T08:54:43.963973Z"
+  },
+  {
+    "id": "sevt_008",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T08:54:44.032024Z"
+  },
+  {
+    "id": "sevt_009",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "강남역은 지금 **약간 붐빔** 단계입니다. 측정 시각은 2026-12-10 17:25입니다.\n\n- **추정 인구:** 약 76,000~78,000명\n- **안내:** 사람이 몰려 붐빈다고 느낄 수 있습니다. 인구밀도가 높은 구간에서는 걸을 때 서로 부딪힐 수 있습니다.\n- **성별:** 남성 49.3%, 여성 50.7%\n- **연령대:** 30대가 27.5%로 가장 많습니다. 그다음은 20대 24.9%, 40대 20.6%입니다.\n- **거주 구분:** 상주 인구 50.6%, 비상주 인구 49.4%\n\n이 수치는 통신사 집계를 보정한 값이라 실제와 약 15분 차이가 날 수 있습니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T08:54:46.814419Z"
+  },
+  {
+    "id": "sevt_010",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_008",
+    "model_usage": {
+      "cache_creation_input_tokens": 502,
+      "cache_read_input_tokens": 7695,
+      "input_tokens": 2,
+      "output_tokens": 298
+    },
+    "processed_at": "2026-12-10T08:54:46.814425Z"
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796892880746",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:54:46.841435Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T08:54:46.841436Z",
+    "usage": {
+      "active_seconds": 5.700157,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 594,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 15298,
+      "input_tokens": 6,
+      "list_cost": {
+        "amount": "1",
+        "currency": "USD"
+      },
+      "output_tokens": 359,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_013",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T08:54:46.841437Z",
+    "stop_details": null
+  }
+]
