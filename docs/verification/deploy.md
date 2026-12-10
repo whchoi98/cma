@@ -237,3 +237,27 @@ CloudFront가 보내는 `X-Origin-Verify` 값을 서비스 중에 교체하는 �
 13:00:44부터 13:05:26까지 보낸 요청 1,575건이 모두 200이었다. 끝난 뒤 비밀에는 `AWSCURRENT`와 `AWSPREVIOUS` 버전이 있고 edge 스택의 버전 ID는 현재 버전과 같고, ALB 규칙이 받는 값은 하나다. `scripts/verify-web.sh`는 규칙이 받는 값의 수를 세고(값은 읽지 않는다) 둘이면 교체가 끝나지 않은 것으로 보고 실패한다.
 
 확인하지 않은 것: 이전 값을 붙인 요청이 교체 뒤에 거절되는지는 직접 보내 확인하지 못했다. ALB의 보안 그룹이 CloudFront VPC origin 밖의 요청을 받지 않기 때문이다. 규칙에 값이 하나만 남은 것으로 갈음했다.
+
+## 코드 리뷰 뒤 수정과 확인
+
+전체 변경을 새 검토자가 한 번 검토했다. 치명 등급의 지적은 없었고 네 가지를 고쳤다. 고치기 전에 실패하는 테스트를 먼저 썼다.
+
+| 고친 것 | 재현 테스트 |
+| --- | --- |
+| `deploy.sh`의 `web` 단계가 실패를 감추고, 스택 조회 실패를 "없음"으로 읽고, ALB 규칙을 확인하지 않은 채 CloudFront를 바꾸던 것. 교체 중 일시 오류 하나로 모든 요청이 403이 될 수 있었다. | `scripts/tests/deploy.test.sh` 10건 중 7건이 고치기 전에 실패 |
+| `check-identifiers.sh`가 한글 이름의 파일, NUL 바이트가 있는 파일, UTF-16 파일을 읽지 않고 통과시키던 것 | `scripts/tests/check-identifiers.test.sh`에 5건 추가, 고치기 전에 모두 실패 |
+| 빈 줄이 길게 이어지는 도구 결과에서 미리보기 계산이 줄 수의 제곱에 비례해 걸리던 것 | `web/tests/format.test.js`: 줄바꿈 60,000개에 6,515 ms에서 2.4 ms |
+| `KUBE_CONTEXT`가 빈 값이면 kubectl이 이 장비의 현재 context를 쓰던 것 | `deploy.test.sh`와 `cleanup.test.sh`에 1건씩 |
+
+고친 뒤 실제 환경에서 다시 실행한 기록이다. CloudFront 주소의 `/healthz`를 초당 5회쯤 요청하면서 실행했다.
+
+| 시각 | 단계 | 결과 |
+| --- | --- | --- |
+| 13:49:53 | `deploy.sh web` (이미지 `5811ad2` 빌드와 push, Pod 2개 교체) | 147초 |
+| 13:52:20 | `verify-web.sh` | 열 항목 통과 |
+| 13:52:38 | `deploy.sh rotate-origin` | 119초. ALB 규칙이 두 값을 받는 것을 확인한 뒤 CloudFront를 갱신했고 끝에 값이 하나인 것을 확인했다 |
+| 13:54:37 | `verify-web.sh`, `verify-edge.sh` | 모든 항목 통과 |
+
+13:49:53부터 13:55:25까지 보낸 요청 1,873건이 모두 200이었다.
+
+확인하지 않은 것: 교체의 실패 경로(클러스터가 거절한 manifest, 규칙을 쓰지 않는 controller, 실패한 edge 갱신, 응답 없는 조회)는 가짜 CLI 테스트로만 확인했고 실제 환경에서 일으키지는 않았다.
