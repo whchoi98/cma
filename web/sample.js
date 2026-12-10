@@ -1,0 +1,295 @@
+// Sample mode: an in-memory stand-in for CMA that replays scripted turns, so the screen can
+// be shown and tested without AWS. It has the methods of createCma (cma.js).
+import { readFileSync } from 'node:fs';
+import { CmaError } from './cma.js';
+import { createMemoryStore } from './store.js';
+
+const AGENT = 'cma-desk';
+const THREAD = 'sthr_sample';
+const INTERRUPTED = 'Tool execution was interrupted before completion. Please retry.';
+const ID_KEYS = ['model_request_start_id', 'tool_use_id', 'mcp_tool_use_id'];
+const DELTA_CHARS = 12;
+const isDelta = (frame) => frame.type === 'event_start' || frame.type === 'event_delta';
+const isToolUse = (event) => event.type === 'agent.tool_use' || event.type === 'agent.mcp_tool_use';
+const textBlock = (text) => [{ type: 'text', text }];
+
+export const loadSampleScript = () => JSON.parse(readFileSync(new URL('./sample-events.json', import.meta.url), 'utf8'));
+
+// The permission policy the session's tools give one tool call.
+function policyOf(tools, event) {
+  if (event.type === 'agent.tool_use') {
+    const set = tools.find((tool) => tool.type === 'agent_toolset_20260401');
+    const named = set?.configs?.find((config) => config.name === event.name);
+    return (named ?? set?.default_config)?.permission_policy?.type ?? 'always_allow';
+  }
+  const set = tools.find((tool) => tool.type === 'mcp_toolset' && tool.mcp_server_name === event.mcp_server_name);
+  return set?.default_config?.permission_policy?.type ?? 'always_allow';
+}
+
+// `session.usage` carries the running total of the session, not the cost of one turn.
+const noUsage = () => ({
+  active_seconds: 0,
+  cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 },
+  cache_read_input_tokens: 0,
+  input_tokens: 0,
+  list_cost: { amount: '0', currency: 'USD' },
+  output_tokens: 0,
+  server_tool_use: { web_fetch_requests: 0, web_search_requests: 0 },
+});
+
+function addUsage(total, part) {
+  if (!part) return;
+  total.active_seconds = Math.round((total.active_seconds + part.active_seconds) * 1000) / 1000;
+  total.input_tokens += part.input_tokens;
+  total.output_tokens += part.output_tokens;
+  total.cache_read_input_tokens += part.cache_read_input_tokens;
+  total.cache_creation.ephemeral_5m_input_tokens += part.cache_creation.ephemeral_5m_input_tokens;
+  total.list_cost.amount = String(Number(total.list_cost.amount) + Number(part.list_cost.amount));
+}
+
+// script: { turns: [{ name, events, usage, confirm?: { allow: { events, usage }, deny: { events, usage } } }] }.
+// Each user message replays the next turn (the list starts over after the last one), one
+// frame every frameMs. A turn with `confirm` stops at its tool call until the confirmation
+// comes, unless the session's tools allow that tool.
+export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now } = {}) {
+  if (!Array.isArray(script?.turns) || script.turns.length === 0) throw new Error('the sample script has no turns');
+  const sessions = new Map();
+  let created = 0;
+
+  const notFound = (id) => new CmaError('not_found', 404, `session ${id} does not exist`);
+  const invalid = (message) => new CmaError('invalid', 400, message);
+  function get(id) {
+    const session = sessions.get(id);
+    if (!session) throw notFound(id);
+    return session;
+  }
+
+  const nextId = (session) => `sevt_s${String((session.counter += 1)).padStart(5, '0')}`;
+
+  // Hands a frame to the open streams; an event (not a delta) also joins the history. The
+  // session's status follows the status events, so a reader of the stream never sees it late.
+  function emit(session, frame) {
+    let out = frame;
+    if (!isDelta(frame)) {
+      out = { ...frame, processed_at: new Date(now()).toISOString() };
+      session.events.push(out);
+      if (isToolUse(out)) session.open.set(out.id, out.type);
+      if (out.type.endsWith('tool_result')) session.open.delete(out.tool_use_id ?? out.mcp_tool_use_id);
+      if (out.type === 'session.status_running') session.status = 'running';
+      if (out.type === 'session.status_idle') session.status = 'idle';
+    }
+    for (const subscriber of session.subscribers) subscriber.push(out);
+  }
+
+  // The script's events as frames of this session: new ids, references kept, the tool call's
+  // permission as the session's tools decide it, and the text of a message as deltas first.
+  function build(session, ids, events, { rejection = '' } = {}) {
+    const frames = [];
+    for (const source of events) {
+      const event = structuredClone(source);
+      ids.set(source.id, nextId(session));
+      event.id = ids.get(source.id);
+      for (const key of ID_KEYS) {
+        if (event[key] === undefined) continue;
+        if (!ids.has(event[key])) throw new Error(`the sample script refers to an unknown event: ${event[key]}`);
+        event[key] = ids.get(event[key]);
+      }
+      if (isToolUse(event) && event.evaluated_permission === 'ask') {
+        const policy = policyOf(session.tools, event);
+        if (policy !== 'always_ask') {
+          event.evaluated_permission = 'allow';
+          event.evaluation = policy === 'auto' ? { type: 'auto', evaluated_permission: { type: 'allow', reason_code: 'sample' } } : { type: 'always_allow' };
+        }
+      }
+      for (const block of event.content ?? []) {
+        if (typeof block.text === 'string') block.text = block.text.replace('{rejection}', rejection);
+      }
+      if (event.type === 'agent.message') {
+        frames.push({ type: 'event_start', event: { id: event.id, type: event.type } });
+        const chars = Array.from(event.content[0].text);
+        for (let i = 0; i < chars.length; i += DELTA_CHARS) {
+          const text = chars.slice(i, i + DELTA_CHARS).join('');
+          frames.push({ type: 'event_delta', event_id: event.id, delta: { type: 'content_delta', index: 0, content: { type: 'text', text } } });
+        }
+      }
+      frames.push(event);
+    }
+    return frames;
+  }
+
+  const running = (session) => [
+    { id: nextId(session), type: 'session.status_running' },
+    { id: nextId(session), type: 'session.thread_status_running', agent_name: AGENT, session_thread_id: THREAD },
+  ];
+
+  // The three events that close a stretch of work. `usages` are added to the running total.
+  function ending(session, usages, stopReason) {
+    for (const usage of usages) addUsage(session.usage, usage);
+    return [
+      { id: nextId(session), type: 'session.thread_status_idle', agent_name: AGENT, stop_reason: stopReason, session_thread_id: THREAD, stop_details: null },
+      { id: nextId(session), type: 'session.usage', usage: structuredClone(session.usage) },
+      { id: nextId(session), type: 'session.status_idle', stop_reason: stopReason, stop_details: null },
+    ];
+  }
+
+  // Emits the frames one every frameMs, the first at once. An interrupt stops it.
+  async function play(session, frames) {
+    const run = { stopped: false };
+    session.run = run;
+    session.status = 'running';
+    for (let i = 0; i < frames.length; i += 1) {
+      if (i > 0) await sleep(frameMs);
+      if (run.stopped) return;
+      emit(session, frames[i]);
+    }
+    session.run = null;
+    // a message that came during the turn starts the next one
+    if (!session.pending && session.queue.length > 0) startTurn(session, session.queue.shift());
+  }
+
+  function startTurn(session, content) {
+    const turn = script.turns[session.turn % script.turns.length];
+    session.turn += 1;
+    const ids = new Map();
+    const frames = [...running(session), { id: nextId(session), type: 'user.message', content }, ...build(session, ids, turn.events)];
+    const asked = frames.find((frame) => frame.evaluated_permission === 'ask');
+    if (turn.confirm && asked) {
+      session.pending = { turn, ids, toolUseId: asked.id };
+      frames.push(...ending(session, [turn.usage], { type: 'requires_action', event_ids: [asked.id] }));
+    } else if (turn.confirm) {
+      frames.push(...build(session, ids, turn.confirm.allow.events), ...ending(session, [turn.usage, turn.confirm.allow.usage], { type: 'end_turn' }));
+    } else {
+      frames.push(...ending(session, [turn.usage], { type: 'end_turn' }));
+    }
+    play(session, frames);
+  }
+
+  function confirm(session, event) {
+    const { pending } = session;
+    const known = event.result === 'allow' || event.result === 'deny';
+    if (!pending || session.status !== 'idle' || event.tool_use_id !== pending.toolUseId || !known) throw invalid('no tool call is waiting for this confirmation');
+    session.pending = null;
+    const branch = pending.turn.confirm[event.result];
+    const echo = { id: nextId(session), type: 'user.tool_confirmation', tool_use_id: event.tool_use_id, result: event.result };
+    if (event.result === 'deny' && event.deny_message) echo.deny_message = event.deny_message;
+    const rejection = echo.deny_message ? ` Rejection message: ${echo.deny_message}` : '';
+    play(session, [echo, ...running(session), ...build(session, pending.ids, branch.events, { rejection }), ...ending(session, [branch.usage], { type: 'end_turn' })]);
+  }
+
+  // Stops the turn at once: tool calls without a result are closed as interrupted.
+  function interrupt(session) {
+    if (session.run) session.run.stopped = true;
+    session.run = null;
+    session.pending = null;
+    session.queue.length = 0;
+    const frames = [];
+    for (const [id, type] of session.open) {
+      const link = type === 'agent.mcp_tool_use' ? { type: 'agent.mcp_tool_result', mcp_tool_use_id: id } : { type: 'agent.tool_result', tool_use_id: id };
+      frames.push({ id: nextId(session), type: link.type, content: textBlock(INTERRUPTED), is_error: true, ...link });
+    }
+    frames.push({ id: nextId(session), type: 'user.interrupt' }, ...ending(session, [], { type: 'end_turn' }));
+    for (const frame of frames) emit(session, frame);
+  }
+
+  return {
+    async createSession({ model, tools, title }) {
+      created += 1;
+      const id = `sesn_sample${String(created).padStart(4, '0')}${Math.floor(now()).toString(36)}`;
+      sessions.set(id, { id, model, title, tools, status: 'idle', events: [], subscribers: new Set(), open: new Map(), usage: noUsage(), queue: [], turn: 0, counter: 0, run: null, pending: null });
+      return { id, status: 'idle' };
+    },
+
+    async getSession(id) {
+      const session = get(id);
+      return { id, status: session.status, title: session.title };
+    },
+
+    async updateTools(id, tools) {
+      const session = get(id);
+      if (session.status === 'running') throw invalid('Cannot update agent while session is running. Send a user.interrupt event first.');
+      session.tools = tools;
+    },
+
+    async deleteSession(id) {
+      const session = sessions.get(id);
+      if (!session) return;
+      if (session.run) session.run.stopped = true;
+      sessions.delete(id);
+      for (const subscriber of session.subscribers) subscriber.end();
+    },
+
+    async send(id, event) {
+      const session = get(id);
+      if (event?.type === 'user.message') {
+        // like CMA, a message during a turn waits for the turn to end
+        if (session.status === 'running' || session.pending) session.queue.push(event.content);
+        else startTurn(session, event.content);
+      } else if (event?.type === 'user.tool_confirmation') {
+        confirm(session, event);
+      } else if (event?.type === 'user.interrupt') {
+        interrupt(session);
+      } else {
+        throw invalid(`unsupported event type: ${event?.type}`);
+      }
+    },
+
+    async listEvents(id) {
+      return structuredClone(get(id).events);
+    },
+
+    // Frames from now on; the reader is registered at once, before the first read.
+    stream(id, { signal } = {}) {
+      const session = sessions.get(id);
+      const queue = [];
+      let wake = null;
+      let ended = false;
+      const subscriber = {
+        push(frame) {
+          queue.push(frame);
+          wake?.();
+        },
+        end() {
+          ended = true;
+          wake?.();
+        },
+      };
+      session?.subscribers.add(subscriber);
+      signal?.addEventListener('abort', subscriber.end, { once: true });
+      if (signal?.aborted) ended = true;
+      return (async function* frames() {
+        try {
+          if (!session) throw notFound(id);
+          for (;;) {
+            if (ended) return;
+            if (queue.length > 0) {
+              yield queue.shift();
+            } else {
+              await new Promise((resolve) => { wake = resolve; });
+              wake = null;
+            }
+          }
+        } finally {
+          session?.subscribers.delete(subscriber);
+          signal?.removeEventListener('abort', subscriber.end);
+        }
+      })();
+    },
+  };
+}
+
+// The skills of this repository's skills/ folder, as the screen lists them.
+const SAMPLE_SKILLS = [
+  { name: 'seoul-briefing', description: '사용자가 서울의 한 지역이나 역의 지금 상황을 물을 때 날씨, 대기질, 혼잡도, 지하철 도착 정보를 조회해 짧은 브리핑을 쓴다.' },
+  { name: 'seoul-chart', description: '사용자가 숫자를 차트나 그래프로 보고 싶어 할 때 조회한 표를 CSV로 저장하고 Python으로 집계해 PNG 차트를 만들어 /mnt/outputs에 저장한다.' },
+  { name: 'seoul-report', description: '사용자가 보고서나 파일로 정리해 달라고 할 때 서울 데이터 조회 결과와 웹 검색 결과를 정해진 구성의 Markdown, HTML 보고서로 만들어 /mnt/outputs에 저장한다.' },
+];
+
+// What index.js gives the server when DATA_MODE=sample: nothing here calls AWS.
+export function createSampleDependencies(options) {
+  return {
+    cma: createSampleCma(loadSampleScript(), options),
+    store: createMemoryStore(),
+    files: { list: async () => [], open: async () => null },
+    skills: { list: async () => SAMPLE_SKILLS.map((skill) => ({ ...skill })) },
+  };
+}

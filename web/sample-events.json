@@ -1,0 +1,426 @@
+{
+  "turns": [
+    {
+      "name": "text",
+      "prompt": "무엇을 할 수 있어?",
+      "events": [
+        {
+          "id": "m1",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "a1",
+          "type": "agent.message",
+          "content": [
+            {
+              "type": "text",
+              "text": "샘플 모드입니다. 에이전트를 호출하지 않고 저장해 둔 예시 답 네 개를 순서대로 보여 줍니다.\n\n- **서울 데이터:** `seoul` MCP 도구로 혼잡도, 날씨, 대기질, 지하철 도착 정보를 조회합니다.\n- **웹 검색:** `web` MCP 도구로 행사와 기사를 찾고 답 끝에 출처 링크를 붙입니다.\n- **Skills:** 조회한 숫자로 차트나 보고서 파일을 만들어 `/mnt/outputs`에 저장합니다.\n\n다음 메시지를 보내면 성수동 혼잡도를 조회하는 예시가 이어집니다."
+            }
+          ]
+        },
+        {
+          "id": "m2",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m1",
+          "model_usage": {
+            "cache_creation_input_tokens": 96,
+            "cache_read_input_tokens": 7603,
+            "input_tokens": 4,
+            "output_tokens": 148
+          }
+        }
+      ],
+      "usage": {
+        "active_seconds": 2.9,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 96,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "cache_read_input_tokens": 7603,
+        "input_tokens": 6,
+        "list_cost": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "output_tokens": 148,
+        "server_tool_use": {
+          "web_fetch_requests": 0,
+          "web_search_requests": 0
+        }
+      }
+    },
+    {
+      "name": "seoul",
+      "prompt": "이번 주말 성수동 혼잡도를 알려줘",
+      "events": [
+        {
+          "id": "m1",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "t1",
+          "type": "agent.mcp_tool_use",
+          "name": "seoul___get_population",
+          "input": {
+            "place": "성수카페거리"
+          },
+          "evaluated_permission": "allow",
+          "mcp_server_name": "seoul",
+          "evaluation": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "id": "m2",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m1",
+          "model_usage": {
+            "cache_creation_input_tokens": 92,
+            "cache_read_input_tokens": 7603,
+            "input_tokens": 4,
+            "output_tokens": 61
+          }
+        },
+        {
+          "id": "r1",
+          "type": "agent.mcp_tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\n \"data\": {\n  \"place\": \"성수카페거리\",\n  \"code\": \"POI073\",\n  \"congestionLevel\": \"붐빔\",\n  \"congestionMessage\": \"이동에 제약이 있을 수 있어요. 인구밀도가 높은 구간에서는 도보 이동 시 부딪힘이 발생할 수 있어요.\",\n  \"populationMin\": 42000,\n  \"populationMax\": 44000,\n  \"malePct\": 41.8,\n  \"femalePct\": 58.2,\n  \"agePct\": {\n   \"10s\": 6.1,\n   \"20s\": 38.4,\n   \"30s\": 29.7,\n   \"40s\": 13.9,\n   \"50s\": 7.2,\n   \"60s+\": 4.7\n  },\n  \"residentPct\": 21.4,\n  \"nonResidentPct\": 78.6,\n  \"measuredAt\": \"2026-12-12 14:20\",\n  \"forecast\": [\n   {\n    \"time\": \"15:00\",\n    \"congestionLevel\": \"붐빔\",\n    \"populationMin\": 44000,\n    \"populationMax\": 46000\n   },\n   {\n    \"time\": \"16:00\",\n    \"congestionLevel\": \"붐빔\",\n    \"populationMin\": 45000,\n    \"populationMax\": 47000\n   },\n   {\n    \"time\": \"17:00\",\n    \"congestionLevel\": \"약간 붐빔\",\n    \"populationMin\": 39000,\n    \"populationMax\": 41000\n   },\n   {\n    \"time\": \"18:00\",\n    \"congestionLevel\": \"약간 붐빔\",\n    \"populationMin\": 34000,\n    \"populationMax\": 36000\n   }\n  ]\n },\n \"asOf\": \"2026-12-12 14:20\",\n \"source\": \"sample data (not a live reading)\",\n \"notes\": [\n  \"샘플 모드의 고정 값입니다. 실제 혼잡도가 아닙니다.\"\n ]\n}"
+            }
+          ],
+          "is_error": false,
+          "mcp_tool_use_id": "t1"
+        },
+        {
+          "id": "m3",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "a1",
+          "type": "agent.message",
+          "content": [
+            {
+              "type": "text",
+              "text": "성수카페거리는 지금 **붐빔** 단계입니다. 측정 시각은 2026-12-12 14:20입니다.\n\n- **추정 인구:** 약 42,000~44,000명\n- **방문객 비율:** 비거주 78.6%, 20대와 30대가 68.1%입니다.\n- **예측:** 16시에 45,000~47,000명으로 가장 많고 17시부터 약간 붐빔으로 내려갑니다.\n\n| 시각 | 단계 | 추정 인구 |\n|---|---|---|\n| 15:00 | 붐빔 | 44,000~46,000명 |\n| 16:00 | 붐빔 | 45,000~47,000명 |\n| 17:00 | 약간 붐빔 | 39,000~41,000명 |\n| 18:00 | 약간 붐빔 | 34,000~36,000명 |\n\n여유 있게 걸으려면 17시 이후를 권고합니다. 이 숫자는 샘플 모드의 고정 값입니다."
+            }
+          ]
+        },
+        {
+          "id": "m4",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m3",
+          "model_usage": {
+            "cache_creation_input_tokens": 502,
+            "cache_read_input_tokens": 7695,
+            "input_tokens": 2,
+            "output_tokens": 298
+          }
+        }
+      ],
+      "usage": {
+        "active_seconds": 5.7,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 594,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "cache_read_input_tokens": 15298,
+        "input_tokens": 6,
+        "list_cost": {
+          "amount": "1",
+          "currency": "USD"
+        },
+        "output_tokens": 359,
+        "server_tool_use": {
+          "web_fetch_requests": 0,
+          "web_search_requests": 0
+        }
+      }
+    },
+    {
+      "name": "web",
+      "prompt": "성수동에서 이번 주말에 열리는 팝업 행사를 찾아줘",
+      "events": [
+        {
+          "id": "m1",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "t1",
+          "type": "agent.mcp_tool_use",
+          "name": "web___WebSearch",
+          "input": {
+            "query": "성수동 팝업스토어 2026년 12월 둘째 주말",
+            "maxResults": 5,
+            "filters": {
+              "publishedDateFilter": {
+                "from": "2026-11-15"
+              }
+            }
+          },
+          "evaluated_permission": "allow",
+          "mcp_server_name": "web",
+          "evaluation": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "id": "m2",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m1",
+          "model_usage": {
+            "cache_creation_input_tokens": 104,
+            "cache_read_input_tokens": 7603,
+            "input_tokens": 4,
+            "output_tokens": 88
+          }
+        },
+        {
+          "id": "r1",
+          "type": "agent.mcp_tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"id\":\"sample01\",\"results\":[{\"title\":\"성수동 12월 팝업스토어 일정 모음 (샘플)\",\"url\":\"https://example.com/seongsu/popup-december\",\"publishedDate\":\"09:00AM, Monday, December 07 2026, KST\",\"text\":\"12월 둘째 주말 성수동 연무장길과 서울숲길에서 열리는 팝업스토어 일정을 정리했습니다. 겨울 한정 디저트 팝업은 12일과 13일 11시부터 20시까지 엽니다…\"},{\"title\":\"연무장길 겨울 마켓, 12일 개장 (샘플)\",\"url\":\"https://example.com/seongsu/winter-market\",\"publishedDate\":\"02:30PM, Wednesday, December 09 2026, KST\",\"text\":\"연무장길 겨울 마켓이 12월 12일부터 27일까지 주말마다 열립니다. 수공예품과 먹거리 부스 40여 곳이 참여하고 입장은 무료입니다…\"},{\"title\":\"서울숲 인근 전시형 팝업, 사전 예약제로 운영 (샘플)\",\"url\":\"https://example.com/seongsu/exhibition-popup\",\"publishedDate\":\"10:15AM, Thursday, December 10 2026, KST\",\"text\":\"서울숲역 인근 전시형 팝업은 사전 예약으로만 입장합니다. 주말 예약은 대부분 마감됐고 현장 대기는 받지 않습니다…\"}]}"
+            }
+          ],
+          "is_error": false,
+          "mcp_tool_use_id": "t1"
+        },
+        {
+          "id": "m3",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "a1",
+          "type": "agent.message",
+          "content": [
+            {
+              "type": "text",
+              "text": "이번 주말(12월 12일~13일) 성수동에서 찾은 행사는 세 가지입니다.\n\n| 행사 | 장소 | 일정 | 참고 |\n|---|---|---|---|\n| 겨울 한정 디저트 팝업 | 연무장길 | 12/12~13, 11:00~20:00 | 현장 대기 |\n| 연무장길 겨울 마켓 | 연무장길 | 12/12~27 주말 | 부스 40여 곳, 무료 입장 |\n| 전시형 팝업 | 서울숲역 인근 | 사전 예약제 | 주말 예약 대부분 마감 |\n\n- 전시형 팝업은 현장 대기를 받지 않으므로 예약이 없으면 다른 두 곳을 권고합니다.\n- 앞에서 조회한 혼잡도로는 16시 전후가 가장 붐빕니다.\n\n**출처**\n- 성수동 12월 팝업스토어 일정 모음: https://example.com/seongsu/popup-december\n- 연무장길 겨울 마켓, 12일 개장: https://example.com/seongsu/winter-market\n- 서울숲 인근 전시형 팝업, 사전 예약제로 운영: https://example.com/seongsu/exhibition-popup\n\n검색 결과와 링크는 샘플 모드의 예시입니다."
+            }
+          ]
+        },
+        {
+          "id": "m4",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m3",
+          "model_usage": {
+            "cache_creation_input_tokens": 1630,
+            "cache_read_input_tokens": 8214,
+            "input_tokens": 2,
+            "output_tokens": 412
+          }
+        }
+      ],
+      "usage": {
+        "active_seconds": 9.4,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1734,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "cache_read_input_tokens": 15817,
+        "input_tokens": 6,
+        "list_cost": {
+          "amount": "2",
+          "currency": "USD"
+        },
+        "output_tokens": 500,
+        "server_tool_use": {
+          "web_fetch_requests": 0,
+          "web_search_requests": 0
+        }
+      }
+    },
+    {
+      "name": "chart",
+      "prompt": "혼잡도 예측을 차트로 만들어줘",
+      "events": [
+        {
+          "id": "m1",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "a1",
+          "type": "agent.message",
+          "content": [
+            {
+              "type": "text",
+              "text": "`seoul-chart` Skill로 시간대별 추정 인구를 막대 차트로 만들겠습니다."
+            }
+          ]
+        },
+        {
+          "id": "t1",
+          "type": "agent.tool_use",
+          "name": "bash",
+          "input": {
+            "command": "mkdir -p /mnt/workspace/chart && cd /mnt/workspace/chart\nprintf \"시간,추정 인구\\n14시,43\\n15시,45\\n16시,46\\n17시,40\\n18시,35\\n\" > crowd.csv\npython3 /mnt/skills/seoul-chart/chart.py --csv crowd.csv --x 시간 --y \"추정 인구\" --title \"성수카페거리 토요일 오후 혼잡도\" --ylabel \"천 명\" --out seongsu-crowd.png\ncp seongsu-crowd.png crowd.csv /mnt/outputs/"
+          },
+          "evaluated_permission": "ask",
+          "evaluation": {
+            "type": "always_ask"
+          }
+        },
+        {
+          "id": "m2",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m1",
+          "model_usage": {
+            "cache_creation_input_tokens": 240,
+            "cache_read_input_tokens": 9844,
+            "input_tokens": 4,
+            "output_tokens": 176
+          }
+        }
+      ],
+      "usage": {
+        "active_seconds": 3.1,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 240,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "cache_read_input_tokens": 9844,
+        "input_tokens": 6,
+        "list_cost": {
+          "amount": "1",
+          "currency": "USD"
+        },
+        "output_tokens": 176,
+        "server_tool_use": {
+          "web_fetch_requests": 0,
+          "web_search_requests": 0
+        }
+      },
+      "confirm": {
+        "allow": {
+          "events": [
+            {
+              "id": "r1",
+              "type": "user.tool_result",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "wrote seongsu-crowd.png (5 rows, bar)"
+                }
+              ],
+              "is_error": false,
+              "tool_use_id": "t1"
+            },
+            {
+              "id": "m3",
+              "type": "span.model_request_start"
+            },
+            {
+              "id": "a2",
+              "type": "agent.message",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "막대 차트를 만들어 `/mnt/outputs`에 저장했습니다.\n\n- `seongsu-crowd.png`: 제목은 \"성수카페거리 토요일 오후 혼잡도\", 값 축 단위는 천 명입니다.\n- `crowd.csv`: 차트에 쓴 시간대별 추정 인구입니다.\n\n16시가 46,000명으로 가장 많고 18시에 35,000명으로 줄어듭니다. 샘플 모드에서는 파일을 실제로 만들지 않습니다."
+                }
+              ]
+            },
+            {
+              "id": "m4",
+              "type": "span.model_request_end",
+              "is_error": false,
+              "model_request_start_id": "m3",
+              "model_usage": {
+                "cache_creation_input_tokens": 64,
+                "cache_read_input_tokens": 10260,
+                "input_tokens": 2,
+                "output_tokens": 121
+              }
+            }
+          ],
+          "usage": {
+            "active_seconds": 1.5,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 64,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "cache_read_input_tokens": 10260,
+            "input_tokens": 6,
+            "list_cost": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "output_tokens": 121,
+            "server_tool_use": {
+              "web_fetch_requests": 0,
+              "web_search_requests": 0
+            }
+          }
+        },
+        "deny": {
+          "events": [
+            {
+              "id": "r1",
+              "type": "agent.tool_result",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Permission to use bash has been rejected.{rejection}"
+                }
+              ],
+              "is_error": true,
+              "tool_use_id": "t1"
+            },
+            {
+              "id": "m3",
+              "type": "span.model_request_start"
+            },
+            {
+              "id": "a2",
+              "type": "agent.message",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "`bash` 실행이 거부되어 차트를 만들지 못했습니다. 다른 방법은 시도하지 않고 여기서 멈춥니다. 표로 정리한 숫자가 필요하면 알려 주세요."
+                }
+              ]
+            },
+            {
+              "id": "m4",
+              "type": "span.model_request_end",
+              "is_error": false,
+              "model_request_start_id": "m3",
+              "model_usage": {
+                "cache_creation_input_tokens": 69,
+                "cache_read_input_tokens": 10260,
+                "input_tokens": 2,
+                "output_tokens": 94
+              }
+            }
+          ],
+          "usage": {
+            "active_seconds": 1.2,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 69,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "cache_read_input_tokens": 10260,
+            "input_tokens": 6,
+            "list_cost": {
+              "amount": "0",
+              "currency": "USD"
+            },
+            "output_tokens": 94,
+            "server_tool_use": {
+              "web_fetch_requests": 0,
+              "web_search_requests": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

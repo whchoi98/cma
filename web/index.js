@@ -43,7 +43,10 @@ async function cookieKey(config) {
 
 async function main() {
   const config = loadConfig(process.env);
-  const { cma, store, files, skills } = config.dataMode === 'live' ? await liveDependencies(config) : { cma: null, store: null, files: null, skills: null };
+  // sample mode replays scripted turns from memory and loads no AWS client
+  const { cma, store, files, skills } = config.dataMode === 'live'
+    ? await liveDependencies(config)
+    : (await import('./sample.js')).createSampleDependencies();
   const auth = createAuth({
     config,
     cookieKey: await cookieKey(config),
