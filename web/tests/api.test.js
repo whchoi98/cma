@@ -70,3 +70,69 @@ test('logout posts with the change header and returns where to go', async (conte
   assert.equal(`${calls[0].method} ${calls[0].url}`, 'POST /auth/logout');
   assert.equal(calls[0].headers['X-CMA-Desk'], '1');
 });
+
+// An EventSource the test drives by hand.
+function fakeEventSource(context) {
+  const made = [];
+  class FakeSource {
+    constructor(url) {
+      this.url = url;
+      this.closed = false;
+      this.listeners = {};
+      this.onerror = null;
+      made.push(this);
+    }
+    addEventListener(type, listener) {
+      (this.listeners[type] ??= []).push(listener);
+    }
+    emit(type, data) {
+      for (const listener of this.listeners[type] ?? []) listener({ data });
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const before = globalThis.EventSource;
+  globalThis.EventSource = FakeSource;
+  context.after(() => {
+    globalThis.EventSource = before;
+  });
+  return made;
+}
+
+test('openStream opens the stream of the session and hands on ready, the frames and the end', (context) => {
+  const made = fakeEventSource(context);
+  const seen = [];
+  api.openStream('sesn_1', { onReady: () => seen.push('ready'), onFrame: (frame) => seen.push(frame), onEnd: (data) => seen.push(['end', data]), onError: () => seen.push('error') });
+  const [source] = made;
+  assert.equal(source.url, '/api/sessions/sesn_1/stream');
+  source.emit('ready', '{}');
+  source.emit('message', '{"id":"sevt_1","type":"session.status_running"}');
+  source.emit('message', 'not json');
+  source.emit('end', '{"reason":"error","code":"upstream_error"}');
+  assert.deepEqual(seen, ['ready', { id: 'sevt_1', type: 'session.status_running' }, ['end', { reason: 'error', code: 'upstream_error' }]]);
+  assert.equal(source.closed, true, 'the end closes the source, so the browser does not open it again by itself');
+});
+
+test('an error closes the stream at once and is told once', (context) => {
+  const made = fakeEventSource(context);
+  let errors = 0;
+  api.openStream('sesn_1', { onFrame() {}, onError: () => (errors += 1) });
+  made[0].onerror();
+  made[0].onerror();
+  assert.equal(made[0].closed, true);
+  assert.equal(errors, 1);
+});
+
+test('nothing is handed on after close()', (context) => {
+  const made = fakeEventSource(context);
+  const seen = [];
+  const stream = api.openStream('sesn_1', { onReady: () => seen.push('ready'), onFrame: (frame) => seen.push(frame), onEnd: () => seen.push('end'), onError: () => seen.push('error') });
+  stream.close();
+  made[0].emit('ready', '{}');
+  made[0].emit('message', '{"id":"sevt_1","type":"x"}');
+  made[0].emit('end', '{}');
+  made[0].onerror();
+  assert.equal(made[0].closed, true);
+  assert.deepEqual(seen, []);
+});

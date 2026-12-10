@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import * as api from './api.js';
 import { parseSlash, skillMessage } from './commands.js';
+import { createConnection } from './connection.js';
 import { resultText } from './format.js';
 import { errorText, t } from './i18n.js';
 import { helpNote, mcpNote, modeLabel, modelNotice, skillsNote, statusNote, unknownNote, usageNote } from './notes.js';
@@ -11,7 +12,8 @@ import { PermissionDialog } from './PermissionDialog.jsx';
 import { choiceToBody, createAnswerGate, decide, nextMode } from './permission.js';
 import { Prompt } from './Prompt.jsx';
 import { Sidebar, titleOf } from './Sidebar.jsx';
-import { fromEvents, initialState, reduce } from './state.js';
+import { initialState, reduce, reduceAll } from './state.js';
+import { StatusLine } from './StatusLine.jsx';
 import { SignIn, StartBox, Transcript } from './Transcript.jsx';
 
 const NARROW = '(max-width: 759.98px)';
@@ -33,7 +35,7 @@ function openSession(id) {
 }
 
 function view(state, action) {
-  if (action.type === 'load') return fromEvents(action.events);
+  if (action.type === 'events') return reduceAll(state, action.events);
   if (action.type === 'frame') return reduce(state, action.frame);
   return initialState();
 }
@@ -67,6 +69,7 @@ export function App() {
   const [record, setRecord] = useState(null); // the open session as the server describes it
   const [mode, setMode] = useState(null); // permission mode of the open session, or of the next one
   const [loading, setLoading] = useState(false);
+  const [link, setLink] = useState(null); // the stream of the open session: connected, reconnecting, offline
   const [state, dispatch] = useReducer(view, undefined, initialState);
   const [notes, setNotes] = useState([]); // what local commands printed
   const [inputs, setInputs] = useState([]); // what was typed in this session, oldest first
@@ -82,6 +85,7 @@ export function App() {
   const hintTimer = useRef(null);
   const switching = useRef(false); // a mode change is on its way
   const gate = useRef(null); // holds permission answers until the session waits for them
+  const quiet = useRef(null); // when the last frame of the stream arrived (ms)
   const scroller = useRef(null);
   const prompt = useRef(null);
   const atEnd = useRef(true);
@@ -122,9 +126,8 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // The open session. The stream is opened first; once it is open the earlier events are
-  // listed, and frames that arrived meanwhile are applied after the list, so nothing is
-  // missed and nothing is applied out of order.
+  // The open session. The connection opens the stream, lists the events so far and keeps
+  // both going (connection.js); what the server knows about the session is read beside it.
   useEffect(() => {
     const handed = carry.current?.id === activeId ? carry.current : null;
     carry.current = null;
@@ -134,55 +137,61 @@ export function App() {
     setInputs([]);
     setAllowTools([]);
     setSent([]);
+    setLink(null);
+    quiet.current = null;
     atEnd.current = true;
     if (!activeId || !signedIn) return undefined;
     let open = true;
-    let held = [];
-    let listed = false;
+    let first = true; // the first list of this session, and the first time the stream is up
     setLoading(true);
-    const source = new EventSource(api.streamUrl(activeId));
-    const list = () => {
-      if (listed) return;
-      listed = true;
-      Promise.all([api.getSession(activeId), api.getEvents(activeId)])
-        .then(([session, data]) => {
-          if (!open) return undefined;
-          setRecord(session);
-          setMode(session.mode);
-          setAllowTools(session.allowTools ?? []);
-          dispatch({ type: 'load', events: [...data.events, ...held] });
-          held = null;
-          const typed = data.events.filter((event) => event.type === 'user.message').map(resultText);
-          setInputs(handed?.message ? [...typed, handed.message] : typed);
-          return handed?.message ? api.sendMessage(activeId, handed.message) : undefined;
-        })
-        .catch((error) => {
-          if (!open) return;
-          fail(error);
-          if (error.code === 'not_found') openSession(null);
-        })
-        .finally(() => open && setLoading(false));
+    const gone = (error) => {
+      if (!open) return;
+      setLoading(false);
+      fail(error);
+      if (error.code === 'not_found') openSession(null);
     };
-    source.addEventListener('open', list);
-    source.addEventListener('message', (message) => {
-      let frame;
-      try {
-        frame = JSON.parse(message.data);
-      } catch {
-        return;
-      }
-      if (held) held.push(frame);
-      else dispatch({ type: 'frame', frame });
+    api
+      .getSession(activeId)
+      .then((session) => {
+        if (!open) return;
+        setRecord(session);
+        setMode(session.mode);
+        setAllowTools(session.allowTools ?? []);
+      })
+      .catch(gone);
+    const connection = createConnection({
+      sessionId: activeId,
+      openStream: api.openStream,
+      getEvents: (id) => api.getEvents(id).then((data) => data.events),
+      onFrame(frame) {
+        quiet.current = Date.now();
+        dispatch({ type: 'frame', frame });
+      },
+      onEvents(events) {
+        dispatch({ type: 'events', events });
+        if (!first) return;
+        // what was typed in this session before, for the arrows
+        const typed = events.filter((event) => event.type === 'user.message').map(resultText);
+        setInputs((list) => [...typed, ...list]);
+      },
+      onStatus(status) {
+        setLink(status);
+        setLoading(false);
+        if (status !== 'connected' || !first) return;
+        first = false;
+        if (!handed?.message) return;
+        // the first message of a new session goes out once its events are sure to arrive
+        setInputs((list) => [...list, handed.message]);
+        quiet.current = Date.now();
+        api.sendMessage(activeId, handed.message).catch(fail);
+      },
+      onFatal: (code) => gone({ code }),
     });
-    source.addEventListener('end', () => source.close());
-    source.onerror = () => {
-      source.close();
-      list(); // without a stream the conversation so far is still shown
-    };
+    connection.start();
     if (!window.matchMedia(TOUCH).matches) prompt.current?.focus();
     return () => {
       open = false;
-      source.close();
+      connection.stop();
     };
   }, [activeId, signedIn, fail]);
 
@@ -218,7 +227,7 @@ export function App() {
   useEffect(() => {
     const box = scroller.current;
     if (box && atEnd.current) box.scrollTop = box.scrollHeight;
-  }, [state, notes, loading, draft]);
+  }, [state, notes, loading, draft, link]);
 
   const interrupt = useCallback(() => {
     const id = live.current.activeId;
@@ -383,6 +392,7 @@ export function App() {
       return undefined;
     }
     try {
+      quiet.current = Date.now(); // the wait for the first event starts here
       await api.sendMessage(activeId, message);
     } catch (error) {
       fail(error);
@@ -472,6 +482,7 @@ export function App() {
           ) : null}
           {signedIn ? (
             <div className="dock">
+              <StatusLine state={state} link={link} quiet={quiet} />
               {ask ? (
                 <>
                   <PermissionDialog key={ask.id} pending={ask} canRemember={(config?.askable ?? []).includes(ask.key)} onChoice={(choice, denyMessage) => answer(ask, choice, denyMessage)} />

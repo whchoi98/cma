@@ -1,7 +1,7 @@
 // Sample mode: an in-memory stand-in for CMA that replays scripted turns, so the screen can
 // be shown and tested without AWS. It has the methods of createCma (cma.js).
 import { readFileSync } from 'node:fs';
-import { CmaError } from './cma.js';
+import { CmaError, STREAM_READY } from './cma.js';
 import { createMemoryStore } from './store.js';
 
 const AGENT = 'cma-desk';
@@ -237,7 +237,8 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
       return structuredClone(get(id).events);
     },
 
-    // Frames from now on; the reader is registered at once, before the first read.
+    // STREAM_READY, then frames from now on; the reader is registered at once, before the
+    // first read.
     stream(id, { signal } = {}) {
       const session = sessions.get(id);
       const queue = [];
@@ -259,6 +260,7 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
       return (async function* frames() {
         try {
           if (!session) throw notFound(id);
+          yield STREAM_READY;
           for (;;) {
             if (ended) return;
             if (queue.length > 0) {

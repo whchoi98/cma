@@ -10,6 +10,10 @@ export class CmaError extends Error {
   }
 }
 
+// The first frame of a stream: the upstream stream is open, so events from now on arrive.
+// CMA does not replay, so a reader lists the earlier events after this frame, not before.
+export const STREAM_READY = Object.freeze({ type: 'stream.ready' });
+
 // An event as the browser may see it. `sent_by` names the caller's role (ARN and unique ID)
 // and is left out; no other field of an event carries an identifier of the account.
 export function publicEvent(event) {
@@ -128,10 +132,12 @@ export function createCma({ client, agentId, runtimeArn, bucket, region, sleep =
       throw new CmaError('upstream', 502, `session has more than ${MAX_PAGES * PAGE_SIZE} events`);
     },
 
-    // Events from now on, with partial text of agent messages. Past events come from listEvents.
+    // STREAM_READY once the upstream is open, then events from now on, with partial text of
+    // agent messages. Past events come from listEvents.
     async *stream(id, { signal } = {}) {
       try {
         const upstream = await sessions.events.stream(id, { event_deltas: ['agent.message'] }, { signal });
+        yield STREAM_READY;
         for await (const frame of upstream) yield frame;
       } catch (error) {
         if (signal?.aborted) return;

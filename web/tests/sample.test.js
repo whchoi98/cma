@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { STREAM_READY } from '../cma.js';
 import { createSampleCma, createSampleDependencies, loadSampleScript } from '../sample.js';
 import { toolsForMode } from '../modes.js';
 import { parseFrontMatter } from '../skills.js';
@@ -19,6 +20,7 @@ async function session({ turns = script, mode = 'ask', options = {} } = {}) {
   const { id } = await cma.createSession({ model: 'global.anthropic.claude-sonnet-5-5', tools: toolsForMode(mode), title: 'New session' });
   const controller = new AbortController();
   const frames = cma.stream(id, { signal: controller.signal })[Symbol.asyncIterator]();
+  assert.equal((await frames.next()).value, STREAM_READY); // every stream starts with it
   const seen = [];
   // frames up to and including the next session.status_idle
   async function untilIdle() {
@@ -269,6 +271,17 @@ test('session.usage carries the running total of the session', async (t) => {
   assert.equal((await s.cma.listEvents(s.id)).filter((event) => event.type === 'session.usage')[0].usage.output_tokens, first.output_tokens);
 });
 
+test('a stream says it is ready before its first frame', async (t) => {
+  const s = await session({ turns: only('text') });
+  t.after(s.close);
+  const controller = new AbortController();
+  const late = s.cma.stream(s.id, { signal: controller.signal })[Symbol.asyncIterator]();
+  assert.deepEqual(await late.next(), { value: STREAM_READY, done: false });
+  await s.cma.send(s.id, message('하나'));
+  assert.equal((await late.next()).value.type, 'session.status_running');
+  controller.abort();
+});
+
 test('a stream carries only what happens after it opens, and ends on abort', async (t) => {
   const s = await session({ turns: only('text') });
   t.after(s.close);
@@ -277,6 +290,7 @@ test('a stream carries only what happens after it opens, and ends on abort', asy
   const controller = new AbortController();
   const late = s.cma.stream(s.id, { signal: controller.signal })[Symbol.asyncIterator]();
   await s.cma.send(s.id, message('둘'));
+  assert.equal((await late.next()).value, STREAM_READY);
   const first = await late.next();
   assert.equal(first.value.type, 'session.status_running');
   await s.untilIdle();
@@ -330,6 +344,7 @@ test('an unknown session answers not_found; delete is quiet and ends open stream
   assert.notEqual(id, other.id);
   assert.match(id, /^sesn_/);
   const frames = cma.stream(id)[Symbol.asyncIterator]();
+  assert.equal((await frames.next()).value, STREAM_READY);
   const next = frames.next();
   await cma.deleteSession(id);
   assert.equal((await next).done, true);

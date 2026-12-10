@@ -11,6 +11,8 @@ export function initialState() {
     pending: [], // permission questions without an answer: [{ id, key, label, input }]
     usage: { input: 0, output: 0, costCents: null, activeSeconds: null },
     turnStartedAt: null, // when the session last started running (ms), null while idle
+    turnTokens: 0, // output tokens of the turn that runs, or of the last one
+    lastToolAt: null, // when a tool last ran in the tool container (ms)
     banner: null, // { level, textKey, detail? } for a condition that stays
     lastType: null, // type of the last event, for the progress line
   };
@@ -55,6 +57,7 @@ const HANDLERS = {
   'session.status_running'(draft, event) {
     draft.status = 'running';
     draft.turnStartedAt = timeOf(event);
+    draft.turnTokens = 0;
   },
   'session.status_idle'(draft, event) {
     draft.status = 'idle';
@@ -95,6 +98,7 @@ const HANDLERS = {
       input: draft.usage.input + count(used.input_tokens) + count(used.cache_read_input_tokens) + count(used.cache_creation_input_tokens),
       output: draft.usage.output + count(used.output_tokens),
     };
+    draft.turnTokens += count(used.output_tokens);
   },
   'user.message'(draft, event) {
     draft.rows.push({ kind: 'user', id: event.id, text: resultText(event) });
@@ -139,6 +143,9 @@ function toolUse(draft, event) {
 // Built-in results carry tool_use_id (user.tool_result, agent.tool_result), MCP results
 // carry mcp_tool_use_id.
 function toolResult(draft, event) {
+  const row = draft.rows[lastIndex(draft.rows, event.tool_use_id)];
+  // a built-in tool that was not refused ran in the tool container
+  if (row?.kind === 'tool' && !row.denied) draft.lastToolAt = timeOf(event) ?? draft.lastToolAt;
   settle(draft, event.tool_use_id ?? event.mcp_tool_use_id, { result: { text: resultText(event), isError: event.is_error === true } });
 }
 
@@ -179,6 +186,14 @@ const draftOf = (state) => ({ ...state, rows: state.rows.slice(), seen: new Set(
 export function reduce(state, frame) {
   const draft = draftOf(state);
   return apply(draft, frame) ? draft : state;
+}
+
+// The state after a list of frames, in one step: one copy however long the list is.
+export function reduceAll(state, frames) {
+  const draft = draftOf(state);
+  let changed = false;
+  for (const frame of frames) changed = apply(draft, frame) || changed;
+  return changed ? draft : state;
 }
 
 // The state of a whole event list, oldest first.

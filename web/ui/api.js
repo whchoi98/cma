@@ -54,5 +54,43 @@ export const listFiles = (id) => request('GET', session(id, '/files'));
 export const listSkills = () => request('GET', '/api/skills');
 export const logout = () => request('POST', '/auth/logout', {});
 
-// Address of the stream of one session, for EventSource.
-export const streamUrl = (id) => session(id, '/stream');
+const streamUrl = (id) => session(id, '/stream');
+
+// The live events of a session. `onReady` when the server's stream to CMA is open, `onFrame`
+// per frame, `onEnd(data)` when the server ends the stream, `onError` when the connection
+// fails. The browser's own reconnection is not used: after an end or an error the stream is
+// closed, and the caller opens a new one and lists the events it missed.
+export function openStream(id, { onReady, onFrame, onEnd, onError }) {
+  const source = new EventSource(streamUrl(id));
+  let open = true;
+  const close = () => {
+    open = false;
+    source.close();
+  };
+  const parse = (text) => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+  };
+  source.addEventListener('ready', () => {
+    if (open) onReady?.();
+  });
+  source.addEventListener('message', (message) => {
+    const frame = parse(message.data);
+    if (open && frame !== undefined) onFrame(frame);
+  });
+  source.addEventListener('end', (message) => {
+    if (!open) return;
+    close();
+    onEnd?.(parse(message.data) ?? {});
+  });
+  source.onerror = () => {
+    if (!open) return;
+    close();
+    onError?.();
+  };
+  return { close };
+}
+

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { relayStream } from '../stream.js';
-import { CmaError } from '../cma.js';
+import { CmaError, STREAM_READY } from '../cma.js';
 import { withSession } from './helpers/session-server.js';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -60,6 +60,19 @@ test('relays each frame as one message event with single-line JSON', async () =>
   ].join(''));
   for (const block of res.text().split('\n\n').filter(Boolean)) assert.ok(block.split('\n').length <= 2, block);
   assert.deepEqual(messages(res.text()), frames);
+});
+
+test('the ready marker goes out as a ready event, before the frames and not as a message', async () => {
+  const frames = [STREAM_READY, { id: 'sevt_1', type: 'session.status_running' }];
+  const res = fakeRes();
+  await relayStream({ res, frames: from(frames) });
+  assert.equal(res.text(), [
+    ': connected\n\n',
+    'event: ready\ndata: {}\n\n',
+    `event: message\ndata: ${JSON.stringify(frames[1])}\n\n`,
+    'event: end\ndata: {"reason":"done"}\n\n',
+  ].join(''));
+  assert.deepEqual(messages(res.text()), [frames[1]]);
 });
 
 test('removes sent_by from a relayed frame', async () => {

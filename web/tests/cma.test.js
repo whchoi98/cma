@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createCma, CmaError, mapError, publicEvent } from '../cma.js';
+import { createCma, CmaError, mapError, publicEvent, STREAM_READY } from '../cma.js';
 import { toolsForMode } from '../modes.js';
 
 const httpError = (status, message = `status ${status}`) => Object.assign(new Error(message), { status });
@@ -112,7 +112,7 @@ test('stream asks for agent.message deltas, passes the signal and yields frames'
   const controller = new AbortController();
   const seen = [];
   for await (const frame of cma.stream('sesn_1', { signal: controller.signal })) seen.push(frame);
-  assert.deepEqual(seen, frames);
+  assert.deepEqual(seen, [STREAM_READY, ...frames]);
   assert.deepEqual(calls[0].slice(0, 3), ['stream', 'sesn_1', { event_deltas: ['agent.message'] }]);
   assert.equal(calls[0][3].signal, controller.signal);
 });
@@ -122,7 +122,22 @@ test('stream ends without an error when the caller aborts', async () => {
   const { cma } = make({ stream: () => (async function* () { yield { type: 'a' }; controller.abort(); throw Object.assign(new Error('aborted'), { name: 'AbortError' }); })() });
   const seen = [];
   for await (const frame of cma.stream('sesn_1', { signal: controller.signal })) seen.push(frame);
-  assert.deepEqual(seen, [{ type: 'a' }]);
+  assert.deepEqual(seen, [STREAM_READY, { type: 'a' }]);
+});
+
+test('stream says it is ready only once the upstream stream is open', async () => {
+  let open;
+  const opened = new Promise((resolve) => { open = resolve; });
+  const { cma } = make({ stream: () => opened.then(() => (async function* () { yield { type: 'a' }; })()) });
+  const frames = cma.stream('sesn_1', {})[Symbol.asyncIterator]();
+  let first = null;
+  const pending = frames.next().then((result) => { first = result; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(first, null, 'nothing is yielded while the upstream is still opening');
+  open();
+  await pending;
+  assert.deepEqual(first, { value: STREAM_READY, done: false });
+  assert.deepEqual((await frames.next()).value, { type: 'a' });
 });
 
 test('stream turns an upstream failure into a CmaError', async () => {

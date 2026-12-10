@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { fromEvents, initialState, reduce } from '../ui/state.js';
+import { fromEvents, initialState, reduce, reduceAll } from '../ui/state.js';
 import { createSampleCma, loadSampleScript } from '../sample.js';
 import { toolsForMode } from '../modes.js';
 
@@ -366,4 +366,53 @@ test('every frame of the sample script reduces to rows', async () => {
   await untilIdle();
   assert.deepEqual(state.pending, []);
   assert.deepEqual(view(state), view(fromEvents(await cma.listEvents(id))));
+});
+
+test('reduceAll applies a list in one step and equals reducing frame by frame', () => {
+  const events = fixture('permission-allow');
+  const half = Math.floor(events.length / 2);
+  const before = fromEvents(events.slice(0, half));
+  const frozen = structuredClone(view(before));
+  const after = reduceAll(before, events); // the first half again, then the rest
+  assert.deepEqual(view(after), view(run(events)));
+  assert.deepEqual(view(before), frozen, 'the state it was given is unchanged');
+  assert.equal(reduceAll(after, events), after, 'a list with nothing new returns the same state');
+  assert.equal(reduceAll(after, []), after);
+});
+
+const running = (n) => ({ id: `sevt_r${n}`, type: 'session.status_running', processed_at: at(n) });
+const idle = (n) => ({ id: `sevt_i${n}`, type: 'session.status_idle', stop_reason: { type: 'end_turn' }, processed_at: at(n) });
+const request = (n, output) => ({ id: `sevt_m${n}`, type: 'span.model_request_end', model_usage: { input_tokens: 100, output_tokens: output }, processed_at: at(n) });
+
+test('turnTokens counts the output tokens of the turn that runs, from zero each turn', () => {
+  assert.equal(initialState().turnTokens, 0);
+  let state = fromEvents([running(1), request(2, 40), request(3, 60)]);
+  assert.equal(state.turnTokens, 100);
+  state = reduce(state, idle(4));
+  assert.equal(state.turnTokens, 100, 'kept until the next turn starts');
+  state = reduce(state, running(5));
+  assert.equal(state.turnTokens, 0);
+  state = reduce(state, request(6, 7));
+  assert.equal(state.turnTokens, 7);
+  assert.equal(state.usage.output, 107, 'the total of the session keeps counting');
+});
+
+test('lastToolAt is the time of the last built-in tool that ran; MCP calls and refused calls do not count', () => {
+  assert.equal(initialState().lastToolAt, null);
+  const use = (n, extra = {}) => ({ id: `sevt_u${n}`, type: 'agent.tool_use', name: 'bash', input: { command: 'ls' }, evaluated_permission: 'allow', processed_at: at(n), ...extra });
+  let state = fromEvents([running(1), use(2), { id: 'sevt_t3', type: 'agent.tool_result', tool_use_id: 'sevt_u2', content: [], processed_at: at(3) }]);
+  assert.equal(state.lastToolAt, Date.parse(at(3)));
+  state = [
+    { id: 'sevt_u4', type: 'agent.mcp_tool_use', mcp_server_name: 'seoul', name: 'seoul___get_weather', input: {}, evaluated_permission: 'allow', processed_at: at(4) },
+    { id: 'sevt_t5', type: 'agent.mcp_tool_result', mcp_tool_use_id: 'sevt_u4', content: [], processed_at: at(5) },
+  ].reduce(reduce, state);
+  assert.equal(state.lastToolAt, Date.parse(at(3)), 'an MCP tool runs outside the tool container');
+  state = [
+    use(6, { evaluated_permission: 'ask' }),
+    { id: 'sevt_c7', type: 'user.tool_confirmation', tool_use_id: 'sevt_u6', result: 'deny', processed_at: at(7) },
+    { id: 'sevt_t8', type: 'agent.tool_result', tool_use_id: 'sevt_u6', is_error: true, content: [], processed_at: at(8) },
+  ].reduce(reduce, state);
+  assert.equal(state.lastToolAt, Date.parse(at(3)), 'a refused call never ran');
+  state = [use(9), { id: 'sevt_t10', type: 'user.tool_result', tool_use_id: 'sevt_u9', content: [], processed_at: at(10) }].reduce(reduce, state);
+  assert.equal(state.lastToolAt, Date.parse(at(10)));
 });

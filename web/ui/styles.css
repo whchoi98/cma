@@ -593,6 +593,17 @@ button {
   padding-bottom: 12px;
   background: var(--term);
 }
+/* what the agent is doing, one blank line above the prompt as in a terminal */
+.status-line {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  margin-bottom: var(--gap);
+  color: var(--accent);
+}
+.status-mark {
+  animation: blink 1.2s steps(1, end) infinite;
+}
+
 .prompt-box {
   display: grid;
   grid-template-columns: 2ch minmax(0, 1fr) auto;
