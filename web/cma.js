@@ -18,6 +18,11 @@ export function publicEvent(event) {
   return rest;
 }
 
+// CmaError.code -> the error code a browser sees. A 403 from CMA means the server's own
+// role lacks a permission, which is not the user's doing: it shows as an upstream error.
+const PUBLIC_CODES = { not_found: 'not_found', rate_limited: 'rate_limited', invalid: 'invalid_request', forbidden: 'upstream_error', upstream: 'upstream_error' };
+export const publicCode = (error) => (error?.name === 'CmaError' && PUBLIC_CODES[error.code]) || 'upstream_error';
+
 const CODES = new Map([
   [404, 'not_found'],
   [429, 'rate_limited'],

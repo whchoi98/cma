@@ -2,6 +2,7 @@
 import { ASKABLE, MODELS, MODES, modelByKey, toolsForMode } from './modes.js';
 import { kstDay } from './store.js';
 import { publicEvent } from './cma.js';
+import { relayStream } from './stream.js';
 
 const DEFAULT_TITLE = 'New session';
 const MAX_TITLE = 200;
@@ -68,6 +69,17 @@ export function registerSessionRoutes(router, { config, store, cma, now = Date.n
 
   router.get('/api/sessions/:id/events', owned(async (ctx, record) => {
     ctx.json(200, { events: (await cma.listEvents(record.id)).map(publicEvent) });
+  }));
+
+  // Live events from now on (CMA does not replay): the screen loads the history first.
+  router.get('/api/sessions/:id/stream', owned(async (ctx, record) => {
+    const controller = new AbortController();
+    // fires when the browser disconnects, and after a normal end
+    ctx.res.on('close', () => controller.abort());
+    ctx.streams.add(ctx.res);
+    const frames = cma.stream(record.id, { signal: controller.signal });
+    const outcome = await relayStream({ res: ctx.res, frames, signal: controller.signal });
+    if (outcome.reason === 'error') log?.warn('stream_failed', { session: record.id, error: outcome.error });
   }));
 
   // Applies a pending "don't ask again" before the next message. A running session refuses

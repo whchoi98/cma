@@ -1,71 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createServer } from '../server.js';
 import { createMemoryStore } from '../store.js';
 import { CmaError } from '../cma.js';
 import { toolsForMode } from '../modes.js';
-
-const T0 = Date.parse('2026-12-10T01:00:00Z');
-const baseConfig = {
-  publicBaseUrl: 'https://app.example.com', authMode: 'cognito', region: 'ap-northeast-2', webSearchRegion: 'ap-northeast-1',
-  allowedModels: ['opus', 'sonnet', 'haiku'], allowedModes: ['ask', 'auto', 'bypass'], dailySessionLimit: 30,
-};
-
-function fakeCma(script = {}) {
-  const calls = [];
-  let count = 0;
-  const run = (name, fallback) => async (...args) => {
-    calls.push([name, ...args]);
-    if (script[name]) return script[name](...args);
-    return typeof fallback === 'function' ? fallback(...args) : fallback;
-  };
-  return {
-    calls,
-    createSession: run('createSession', () => ({ id: `sesn_${(count += 1)}`, status: 'idle' })),
-    getSession: run('getSession', { status: 'idle' }),
-    updateTools: run('updateTools'),
-    deleteSession: run('deleteSession'),
-    send: run('send'),
-    listEvents: run('listEvents', []),
-  };
-}
-
-async function start(t, { config = {}, cma = fakeCma(), store = createMemoryStore() } = {}) {
-  const logs = [];
-  const server = createServer({
-    config: { ...baseConfig, ...config },
-    auth: { userFromRequest: (req) => { const m = /u=(\w+)/.exec(req.headers.cookie ?? ''); return m ? { sub: m[1], username: m[1] } : null; } },
-    store, cma, files: null, skills: null,
-    log: { info: () => {}, warn: (...a) => logs.push(a), error: (...a) => logs.push(a) },
-    staticDir: mkdtempSync(join(tmpdir(), 'cma-s-')),
-    now: () => T0,
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (user, method, path, body) => {
-    const res = await fetch(`${base}${path}`, {
-      method,
-      headers: { cookie: `u=${user}`, 'x-cma-desk': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
-  };
-  return { server, cma, store, logs, call };
-}
-
-async function withSession(t, options) {
-  const s = await start(t, options);
-  const created = await s.call('alice', 'POST', '/api/sessions', { model: 'sonnet', mode: 'ask' });
-  assert.equal(created.status, 201);
-  s.id = created.body.id;
-  s.cma.calls.length = 0;
-  return s;
-}
+import { fakeCma, start, withSession } from './helpers/session-server.js';
 
 test('config lists the allowed models and modes', async (t) => {
   const s = await start(t, { config: { allowedModels: ['haiku', 'opus'], allowedModes: ['ask', 'auto'] } });

@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { AuthError } from './auth.js';
+import { publicCode } from './cma.js';
 import { registerSessionRoutes } from './sessions.js';
 
 const CSP = "default-src 'self'; img-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -21,9 +22,6 @@ export const ERROR_STATUS = Object.freeze({
   internal_error: 500,
 });
 
-// CmaError.code -> the error code a browser sees. A 403 from CMA means the server's own
-// role lacks a permission, which is not the user's fault.
-const CMA_CODES = { not_found: 'not_found', rate_limited: 'rate_limited', invalid: 'invalid_request', forbidden: 'upstream_error', upstream: 'upstream_error' };
 
 const BODY_LIMIT = 256 * 1024;
 const BODY_HARD_LIMIT = 8 * 1024 * 1024;
@@ -328,7 +326,7 @@ export function createServer({ config, auth, store, cma, files, skills, log, sta
       if (error instanceof HttpError) return sendError(res, error.code);
       if (error?.name === 'CmaError') {
         log.warn('cma_error', { path: pathname, code: error.code, status: error.status, message: error.message });
-        return sendError(res, CMA_CODES[error.code] ?? 'upstream_error');
+        return sendError(res, publicCode(error));
       }
       log.error('unhandled', { path: pathname, error });
       if (res.headersSent) return res.destroy();
