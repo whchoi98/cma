@@ -10,6 +10,10 @@ metadata:
   name: cma-desk
   labels:
     app.kubernetes.io/part-of: cma-desk
+    # The load balancer controller adds a readiness gate to the Pods of this namespace: a
+    # new Pod counts as ready only once the ALB calls its target healthy, so a rollout
+    # never stops an old Pod before the new one gets requests.
+    elbv2.k8s.aws/pod-readiness-gate-inject: enabled
 ---
 # The Pod Identity association of cma-desk-core names this service account.
 apiVersion: v1
@@ -45,7 +49,8 @@ spec:
         app.kubernetes.io/part-of: cma-desk
     spec:
       serviceAccountName: cma-desk-web
-      terminationGracePeriodSeconds: 30
+      # 20 seconds of preStop, then time for the server to close
+      terminationGracePeriodSeconds: 45
       # The general node pool launches nodes in private subnets only.
       nodeSelector:
         kubernetes.io/arch: arm64
@@ -92,6 +97,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          # A Pod that is told to stop (a rollout, a node that Karpenter removes) keeps
+          # serving while the ALB takes its target out. Without the wait the ALB still sent
+          # requests to a server that was gone: one 502 and two requests without an answer
+          # in one replacement.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 20
           # The server reads the agent ID and the cookie key before it listens.
           startupProbe:
             httpGet: { path: /healthz, port: http }

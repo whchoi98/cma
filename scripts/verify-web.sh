@@ -39,6 +39,22 @@ pods=$(kube -n "$WEB_NAMESPACE" get pods -l app.kubernetes.io/name=cma-desk-web 
 running=$(echo "$pods" | jq -r '[.items[] | select(.status.phase == "Running" and ([.status.containerStatuses[]?.ready] | all))] | length')
 if [ "${running:-0}" -ge 2 ]; then pass "$running Pods are Running and ready"; else fail "${running:-0} Pods are Running and ready (need 2)"; fi
 
+# 1b. a Pod that is told to stop keeps serving while the ALB takes its target out, and a new
+#     Pod counts as ready only once the ALB calls its target healthy
+live=$(echo "$pods" | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)] | length')
+waits=$(echo "$pods" | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)
+  | (.spec.terminationGracePeriodSeconds // 30) as $grace
+  | ([.spec.containers[] | select(.name == "web") | .lifecycle.preStop.sleep.seconds // 0] | first // 0) as $wait
+  | select($wait >= 15 and $wait < $grace)] | length')
+gated=$(echo "$pods" | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)
+  | select([.spec.readinessGates[]?.conditionType | select(startswith("target-health.elbv2.k8s.aws/"))] | length > 0)
+  | select([.status.conditions[]? | select(.type | startswith("target-health.elbv2.k8s.aws/")) | .status] | (length > 0 and all(. == "True")))] | length')
+if [ "${live:-0}" -ge 2 ] && [ "$waits" = "$live" ] && [ "$gated" = "$live" ]; then
+  pass "every Pod waits before it stops and is held back until its ALB target is healthy"
+else
+  fail "of ${live:-0} Pods, ${waits:-0} wait 15 seconds or more before they stop and ${gated:-0} have a readiness gate the ALB has passed"
+fi
+
 nodes=$(echo "$pods" | jq -r '.items[].spec.nodeName' | sort -u)
 pod_zones=""
 instances=""

@@ -193,3 +193,23 @@ Run at 2026-12-10T12:49:44Z.
 
 Result: all checks passed.
 ```
+
+## Pod 교체와 요청
+
+`icn-eks-01`의 Karpenter는 노드를 통합하면서 Pod를 내보낸다. 사용자 화면 확인 중에도 한 번 있었다(위의 "실행 중에 있었던 Pod 교체"). Pod가 교체되는 동안 요청이 실패하는지 측정했다. CloudFront 주소의 `/healthz`를 초당 5회쯤 요청하면서 `kubectl rollout restart`로 Pod 두 개를 교체했다.
+
+| 구성 | 요청 | 실패 | 실패한 때 |
+| --- | --- | --- | --- |
+| 처음 구성(대기 없음, 유예 30초) | 1,313 | 6 (502 2건, 응답 없음 4건) | Pod를 종료한 순간(12:53:26, 12:53:45)에 502, 그 5초에서 6초 뒤에 응답 없음 |
+| 종료 전 대기 20초와 readiness gate | 1,406 | 0 | 없음 (Pod 종료 12:58:16, 12:58:59) |
+
+처음 구성에서는 Pod가 종료 신호를 받자마자 서버를 닫았고, ALB는 대상을 등록 해제하기 전까지 그 주소로 요청을 계속 보냈다. 응답 없는 요청은 `curl`의 대기 시간 5초를 채운 것이다.
+
+고친 내용은 두 가지다(`infra/k8s/web.yaml`).
+
+- 컨테이너에 `preStop`의 `sleep` 20초를 두고 `terminationGracePeriodSeconds`를 45초로 늘렸다. 종료할 Pod는 ALB가 대상을 등록 해제하는 동안 요청을 계속 처리한다.
+- 네임스페이스에 `elbv2.k8s.aws/pod-readiness-gate-inject: enabled` 레이블을 붙였다. AWS Load Balancer Controller가 Pod에 readiness gate를 추가하고, 새 Pod는 ALB가 대상을 정상으로 판정한 뒤에 준비 상태가 된다. 롤아웃이 그 전에 이전 Pod를 종료하지 않는다.
+
+`scripts/verify-web.sh`에 이 두 가지를 확인하는 항목을 추가했다. 고치기 전에는 실패했고(`of 2 Pods, 0 wait 15 seconds or more before they stop and 0 have a readiness gate the ALB has passed`) 배포 뒤에는 통과했다(12:56:58, 열 항목 모두 통과). 롤아웃은 Pod 두 개에 110초쯤 걸린다.
+
+교체되는 Pod에 열려 있던 스트림은 대기 시간이 끝나면 끊긴다. 화면이 다시 연결하고 빠진 이벤트를 목록으로 채운다. 다시 연결하는 동작은 화면 로직의 단위 테스트(`web/tests/connection.test.js`)로 확인했고, 배포된 환경에서 Pod 교체와 함께 확인하지는 않았다.
