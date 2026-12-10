@@ -61,9 +61,9 @@ flowchart LR
 | 서울 게이트웨이 역할 | 게이트웨이 `cma-desk-seoul` | Seoul MCP 런타임의 `InvokeAgentRuntime` |
 | 도쿄 게이트웨이 역할 | 게이트웨이 `cma-desk-web-search` | Web Search Tool connector가 요구하는 서비스 역할 권한 |
 
-비밀 값은 두 개이고 Secrets Manager가 만든다. origin 확인 헤더 값은 CloudFront의 origin 설정과 ALB 리스너 규칙에만 있다. 쿠키 서명 키는 웹 서버가 시작할 때 읽는다. 두 값 모두 저장소, 스택 출력, 로그에 남지 않는다.
+비밀 값은 두 개이고 Secrets Manager가 만든다. origin 확인 헤더 값은 CloudFront의 origin 설정, ALB 리스너 규칙, 그 규칙을 만드는 Ingress의 annotation(`last-applied-configuration` 포함)에 있다. 네임스페이스 `cma-desk`의 Ingress를 읽을 권한이 있으면 이 값을 읽는다. 쿠키 서명 키는 웹 서버가 시작할 때 읽는다. 두 값 모두 저장소, 스택 출력, 로그에 남지 않는다.
 
-origin 확인 값은 `scripts/deploy.sh rotate-origin`으로 교체한다. 교체하는 동안 ALB가 새 값과 이전 값을 함께 받아서 요청이 거절되지 않는다(`docs/runbook.md`).
+origin 확인 값은 `scripts/deploy.sh rotate-origin`으로 교체한다. 교체하는 동안 ALB가 새 값과 이전 값을 함께 받고 ALB 규칙이 두 값을 받는 것을 확인한 뒤에 CloudFront를 바꾼다(`docs/runbook.md`).
 
 로그인은 Cognito hosted UI를 쓴다. 웹 서버가 ID token을 검증한 뒤 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키를 발급한다. 사용자는 `scripts/create-user.sh`로 만들고 가입은 꺼져 있다.
 

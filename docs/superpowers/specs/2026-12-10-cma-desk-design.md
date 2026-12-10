@@ -517,6 +517,8 @@ docs/       설계, 계획, 아키텍처, 런북, 검증 기록
 - origin 확인 값 교체 절차(`scripts/deploy.sh rotate-origin`)입니다. 교체하는 동안 요청 1,575건이 모두 성공했습니다(`deploy.md` "origin 확인 값 교체").
 - 정리 스크립트의 테스트(`scripts/tests/cleanup.test.sh`)입니다. 확인을 할 수 없을 때 삭제를 진행하던 결함을 찾아 고쳤습니다.
 
+12장과 다른 점이 하나 있습니다. origin 확인 헤더 값은 CloudFront와 리스너 규칙 외에 그 규칙을 만드는 Ingress의 annotation에도 있습니다. 네임스페이스 `cma-desk`의 Ingress를 읽을 권한이 있으면 값을 읽습니다.
+
 ## 16. 작성자가 정한 것
 
 요청에 없어서 작성자가 정했습니다. 바꾸려면 말씀해 주시면 됩니다.

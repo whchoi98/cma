@@ -40,6 +40,28 @@ stack_status() {
   printf '%s' "${status:-NONE}"
 }
 
+# stack_json <stack> [region]: the stack's description as JSON. Prints nothing when
+# CloudFormation says the stack does not exist, and fails when it could not be asked: a
+# lookup that got no answer must never be read as "not there".
+stack_json() {
+  local out err status=0
+  err=$(mktemp)
+  out=$(aws cloudformation describe-stacks --region "${2:-$AWS_REGION}" --stack-name "$1" --output json 2>"$err") || status=$?
+  if [ "$status" = 0 ]; then
+    rm -f "$err"
+    printf '%s' "$out"
+    return 0
+  fi
+  if grep -q "does not exist" "$err"; then rm -f "$err"; return 0; fi
+  rm -f "$err"
+  echo "CloudFormation could not be asked about the stack $1. Nothing was changed by this step." >&2
+  return 1
+}
+# json_output <stack-json> <key>, json_parameter <stack-json> <key>, json_status <stack-json>
+json_output() { printf '%s' "$1" | jq -r --arg k "$2" '.Stacks[0].Outputs[]? | select(.OutputKey == $k) | .OutputValue'; }
+json_parameter() { printf '%s' "$1" | jq -r --arg k "$2" '.Stacks[0].Parameters[]? | select(.ParameterKey == $k) | .ParameterValue'; }
+json_status() { printf '%s' "$1" | jq -r '.Stacks[0].StackStatus'; }
+
 # print_failures <stack> <region>: the reasons of the failed resources, newest first
 print_failures() {
   aws cloudformation describe-stack-events --region "$2" --stack-name "$1" --output json 2>/dev/null \
@@ -191,7 +213,15 @@ WEB_VARS='${IMAGE} ${TABLE_NAME} ${BUCKET_NAME} ${RUNTIME_ARN} ${COGNITO_DOMAIN}
 WEB_NAMESPACE="cma-desk"
 WEB_ALB_NAME="cma-desk-icn-private"
 
-kube() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# kubectl with an empty --context uses whatever context is current on this machine, which
+# can be another cluster.
+kube() {
+  if [ -z "${KUBE_CONTEXT:-}" ]; then
+    echo "KUBE_CONTEXT is empty in infra/env.local.sh. Run scripts/preflight.sh --emit-env again." >&2
+    return 1
+  fi
+  kubectl --context "$KUBE_CONTEXT" "$@"
+}
 
 # stack_parameter <stack> <key> -> the value the stack was last deployed with, or nothing
 stack_parameter() {
@@ -211,16 +241,23 @@ push_web_image() {
     echo "image tag $tag is already in the repository; not building again"
     return 0
   fi
-  docker buildx build --builder default --platform linux/arm64 --load -t "$repository:$tag" "$CMA_ROOT/web" >&2
-  aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry" >&2
-  docker push "$repository:$tag" >&2
+  docker buildx build --builder default --platform linux/arm64 --load -t "$repository:$tag" "$CMA_ROOT/web" >&2 || return 1
+  aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry" >&2 || return 1
+  docker push "$repository:$tag" >&2 || return 1
   echo "pushed image tag $tag"
 }
 
-# origin_verify_version <secret>: the version ID of the secret's current value
+# origin_verify_version <secret> [stage]: the ID of the version that has the stage
+# (AWSCURRENT without one). Prints nothing when no version has it; fails when the secret
+# could not be described.
 origin_verify_version() {
-  aws secretsmanager describe-secret --region "$AWS_REGION" --secret-id "$1" --output json 2>/dev/null \
-    | jq -r '.VersionIdsToStages // {} | to_entries[] | select(.value | index("AWSCURRENT")) | .key'
+  local json
+  if ! json=$(aws secretsmanager describe-secret --region "$AWS_REGION" --secret-id "$1" --output json 2>/dev/null); then
+    echo "the origin-verify secret could not be described" >&2
+    return 1
+  fi
+  printf '%s' "$json" | jq -r --arg stage "${2:-AWSCURRENT}" \
+    '.VersionIdsToStages // {} | to_entries[] | select(.value | index($stage)) | .key'
 }
 
 # origin_verify_value <secret> [version-id]: the value, the current one without an ID.
@@ -236,36 +273,68 @@ origin_verify_value() {
   printf '%s' "$value"
 }
 
+# origin_versions_wanted <secret> <edge-stack-json>: the secret versions the ALB has to
+# accept now, one a line, the current one first.
+#   - the current version, always
+#   - the version the edge stack names, while CloudFront still sends an older one
+#   - the previous version as well while the edge stack is not in a COMPLETE state: after
+#     a failed or unfinished update its parameter does not say what CloudFront sends
+origin_versions_wanted() {
+  local secret=$1 edge=$2 current sent previous="" version listed=""
+  current=$(origin_verify_version "$secret") || return 1
+  if [ -z "$current" ]; then echo "the origin-verify secret has no current version" >&2; return 1; fi
+  echo "$current"
+  [ -n "$edge" ] || return 0
+  sent=$(json_parameter "$edge" OriginVerifyVersion)
+  case "$(json_status "$edge")" in
+    CREATE_COMPLETE|UPDATE_COMPLETE) ;;
+    *) previous=$(origin_verify_version "$secret" AWSPREVIOUS) || return 1 ;;
+  esac
+  for version in $sent $previous; do
+    [ "$version" = "$current" ] && continue
+    case " $listed " in *" $version "*) continue ;; esac
+    listed="$listed $version"
+    echo "$version"
+  done
+}
+
 # Prints infra/k8s/web.yaml with its variables filled. The text holds the origin-verify
 # value: pipe it to kubectl, never to a file or the terminal.
 #
-# The ALB accepts the secret's current value. While CloudFront still sends an older one
-# (the edge stack names the version it sends), the ALB accepts that one as well, so
-# replacing the value never refuses a request: see cmd_rotate_origin.
+# The ALB accepts the secret's current value and, while CloudFront may still send an older
+# one, that one as well (origin_versions_wanted), so replacing the value never refuses a
+# request: see cmd_rotate_origin. Every value comes from one read of each stack, and a
+# stack or secret that could not be read stops here: nothing is printed.
 web_manifest() {
-  local secret current sent older values public_url
-  secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
-  current=$(origin_verify_value "$secret") || return 1
-  values="\"$current\""
-  sent=$(stack_parameter "$EDGE_STACK" OriginVerifyVersion)
-  if [ -n "$sent" ] && [ "$sent" != "$(origin_verify_version "$secret")" ]; then
-    older=$(origin_verify_value "$secret" "$sent") || return 1
-    values="$values,\"$older\""
-    echo "the ALB also accepts the value CloudFront sends now, until the edge stack is deployed" >&2
+  local core edge secret versions version value values="" key public_url
+  core=$(stack_json "$CORE_STACK") || return 1
+  if [ -z "$core" ]; then echo "deploy core first: the stack $CORE_STACK does not exist" >&2; return 1; fi
+  edge=$(stack_json "$EDGE_STACK") || return 1
+  for key in TableName BucketName RuntimeArn CognitoDomain UserPoolClientId UserPoolId CookieKeySecretArn AlbSecurityGroupId OriginVerifySecretArn; do
+    if [ -z "$(json_output "$core" "$key")" ]; then echo "deploy core and runner first: $key is missing" >&2; return 1; fi
+  done
+  secret=$(json_output "$core" OriginVerifySecretArn)
+  versions=$(origin_versions_wanted "$secret" "$edge") || return 1
+  for version in $versions; do
+    value=$(origin_verify_value "$secret" "$version") || return 1
+    values="${values:+$values,}\"$value\""
+  done
+  if [ "$(echo "$versions" | wc -l)" -gt 1 ]; then
+    echo "the ALB also accepts the value CloudFront may still send, until the edge stack is deployed" >&2
   fi
   # the address the Cognito client allows; until the edge stack exists there is none
-  public_url=$(stack_parameter "$CORE_STACK" PublicBaseUrl)
+  public_url=$(json_parameter "$core" PublicBaseUrl)
   IMAGE=$1 \
-  TABLE_NAME=$(stack_output "$CORE_STACK" TableName) \
-  BUCKET_NAME=$(stack_output "$CORE_STACK" BucketName) \
-  RUNTIME_ARN=$(stack_output "$CORE_STACK" RuntimeArn) \
-  COGNITO_DOMAIN=$(stack_output "$CORE_STACK" CognitoDomain) \
-  COGNITO_CLIENT_ID=$(stack_output "$CORE_STACK" UserPoolClientId) \
-  COGNITO_USER_POOL_ID=$(stack_output "$CORE_STACK" UserPoolId) \
-  COOKIE_KEY_SECRET_ID=$(stack_output "$CORE_STACK" CookieKeySecretArn) \
+  TABLE_NAME=$(json_output "$core" TableName) \
+  BUCKET_NAME=$(json_output "$core" BucketName) \
+  RUNTIME_ARN=$(json_output "$core" RuntimeArn) \
+  COGNITO_DOMAIN=$(json_output "$core" CognitoDomain) \
+  COGNITO_CLIENT_ID=$(json_output "$core" UserPoolClientId) \
+  COGNITO_USER_POOL_ID=$(json_output "$core" UserPoolId) \
+  COOKIE_KEY_SECRET_ID=$(json_output "$core" CookieKeySecretArn) \
   PUBLIC_BASE_URL=${public_url:-https://pending.invalid} \
   ALB_SUBNET_IDS=$ALB_SUBNET_IDS \
-  ALB_SG_ID=$(stack_output "$CORE_STACK" AlbSecurityGroupId) \
+  ALB_SG_ID=$(json_output "$core" AlbSecurityGroupId) \
   ALB_BACKEND_SG_ID=$ALB_BACKEND_SG_ID \
   ORIGIN_VERIFY_VALUES=$values \
     envsubst "$WEB_VARS" < "$CMA_ROOT/infra/k8s/web.yaml"
@@ -274,25 +343,27 @@ web_manifest() {
 # Builds and pushes the web image, applies the manifest and waits for the Pods and the ALB.
 # The image tag is the short hash of the last commit that changed web/, so a deploy that
 # changes only settings uses the image the repository already has.
+#
+# Every step is checked by hand (|| return 1): this function is also called as
+# `cmd_web || return 1`, and bash does not stop a function at a failed command there.
 cmd_web() {
-  local repository tag image key
-  for key in WebRepositoryUri TableName BucketName RuntimeArn CognitoDomain UserPoolClientId UserPoolId CookieKeySecretArn AlbSecurityGroupId OriginVerifySecretArn; do
-    if [ -z "$(stack_output "$CORE_STACK" "$key")" ]; then echo "deploy core and runner first: $key is missing" >&2; return 1; fi
-  done
-  repository=$(stack_output "$CORE_STACK" WebRepositoryUri)
+  local core repository tag image
+  core=$(stack_json "$CORE_STACK") || return 1
+  repository=$(json_output "$core" WebRepositoryUri)
+  if [ -z "$repository" ]; then echo "deploy core and runner first: WebRepositoryUri is missing" >&2; return 1; fi
   tag=$(git -C "$CMA_ROOT" log -1 --format=%h -- web)
   image="$repository:$tag"
 
   if [ "${DRY_RUN:-0}" = 1 ]; then
     echo "dry run: image tag $tag is not built or pushed"
     if kube get namespace "$WEB_NAMESPACE" >/dev/null 2>&1; then
-      web_manifest "$image" | kube apply --dry-run=server -f -
+      web_manifest "$image" | kube apply --dry-run=server -f - || return 1
     else
       # The server cannot try objects in a namespace that does not exist yet. It tries the
       # Namespace; the rest is checked here against the cluster's schema.
       echo "namespace $WEB_NAMESPACE does not exist yet: server dry run for the Namespace, strict client validation for the rest"
-      kube create namespace "$WEB_NAMESPACE" --dry-run=server
-      web_manifest "$image" | kube apply --dry-run=client --validate=strict -f -
+      kube create namespace "$WEB_NAMESPACE" --dry-run=server || return 1
+      web_manifest "$image" | kube apply --dry-run=client --validate=strict -f - || return 1
     fi
     return 0
   fi
@@ -301,9 +372,12 @@ cmd_web() {
     echo "web/ has uncommitted changes. The image tag names a commit, so commit first." >&2
     return 1
   fi
-  push_web_image "$repository" "$tag"
-  web_manifest "$image" | kube apply -f -
-  kube -n "$WEB_NAMESPACE" rollout status deployment/cma-desk-web --timeout=300s
+  push_web_image "$repository" "$tag" || return 1
+  if ! web_manifest "$image" | kube apply -f -; then
+    echo "the manifest was not applied: the cluster keeps what it had" >&2
+    return 1
+  fi
+  kube -n "$WEB_NAMESPACE" rollout status deployment/cma-desk-web --timeout=300s || return 1
 
   local address="" i
   for i in $(seq 1 36); do
@@ -325,44 +399,99 @@ cmd_edge() {
   if [ -z "$arn" ] || [ -z "$dns" ]; then echo "deploy web first: the ALB $WEB_ALB_NAME does not exist" >&2; return 1; fi
   secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
   if [ -z "$secret" ]; then echo "deploy core first: OriginVerifySecretArn is missing" >&2; return 1; fi
-  version=$(origin_verify_version "$secret")
+  version=$(origin_verify_version "$secret") || return 1
   if [ -z "$version" ]; then echo "the origin-verify secret has no current version" >&2; return 1; fi
   deploy_stack "$EDGE_STACK" "$CMA_ROOT/infra/edge.yaml" "$AWS_REGION" \
     "AlbArn=$arn" "AlbDnsName=$dns" "OriginVerifySecretArn=$secret" "OriginVerifyVersion=$version"
 }
 
+# origin_values_accepted: how many X-Origin-Verify values the ALB's forwarding rule accepts
+# now. The values are counted, never read. Fails when ELB could not be asked.
+origin_values_accepted() {
+  local arn listener rules
+  arn=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --names "$WEB_ALB_NAME" \
+    --query "LoadBalancers[0].LoadBalancerArn" --output text 2>/dev/null) || return 1
+  listener=$(aws elbv2 describe-listeners --region "$AWS_REGION" --load-balancer-arn "$arn" \
+    --query "Listeners[0].ListenerArn" --output text 2>/dev/null) || return 1
+  rules=$(aws elbv2 describe-rules --region "$AWS_REGION" --listener-arn "$listener" --output json 2>/dev/null) || return 1
+  printf '%s' "$rules" | jq -r '[.Rules[] | select(.IsDefault | not) | select(any(.Actions[]; .Type == "forward"))
+    | .Conditions[] | select(.Field == "http-header") | .HttpHeaderConfig.Values[]] | length'
+}
+
+# wait_origin_values <count>: waits up to 3 minutes until the ALB rule accepts exactly that
+# many values. The load balancer controller writes the rule some time after the Ingress
+# is applied, so an applied manifest alone does not say what the ALB accepts.
+wait_origin_values() {
+  local want=$1 count="" i
+  for i in $(seq 1 36); do
+    count=$(origin_values_accepted) || count=""
+    [ "$count" = "$want" ] && return 0
+    sleep 5
+  done
+  echo "the ALB rule accepts ${count:-an unknown number of} value(s) after 3 minutes, not $want" >&2
+  return 1
+}
+
 # Replaces the origin-verify value without refusing a request:
 #   1. a new random value becomes the secret's current value (it is never printed)
-#   2. web: the ALB accepts the new value and the one CloudFront still sends
+#   2. web: the ALB accepts the new value and the one CloudFront still sends.
+#      The step waits until the ALB rule really accepts both; CloudFront is not touched before.
 #   3. edge: CloudFront sends the new value (the stack waits until every edge location has it)
 #   4. web: the ALB accepts the new value only
-# If a step fails, run the remaining steps by hand (deploy.sh web, edge, web) in this order.
+# A step that fails stops the run. Run the command again: it makes no second new value
+# while CloudFront has not caught up, and while the edge stack is in a failed state the
+# ALB keeps accepting the previous value too.
 cmd_rotate_origin() {
-  local secret sent
-  secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
+  local core edge secret sent status current wanted
+  core=$(stack_json "$CORE_STACK") || return 1
+  secret=$(json_output "$core" OriginVerifySecretArn)
   if [ -z "$secret" ]; then echo "deploy core first: OriginVerifySecretArn is missing" >&2; return 1; fi
-  sent=$(stack_parameter "$EDGE_STACK" OriginVerifyVersion)
+  edge=$(stack_json "$EDGE_STACK") || return 1
+  sent=$(json_parameter "$edge" OriginVerifyVersion)
   if [ -z "$sent" ]; then
     echo "deploy edge first: the edge stack does not name the secret version CloudFront sends" >&2
     return 1
   fi
+  status=$(json_status "$edge")
+  case "$status" in
+    *_IN_PROGRESS) echo "$EDGE_STACK is $status. Nothing was changed; run this again when it has finished." >&2; return 1 ;;
+  esac
+  current=$(origin_verify_version "$secret") || return 1
+  if [ -z "$current" ]; then echo "the origin-verify secret has no current version" >&2; return 1; fi
   if [ "${DRY_RUN:-0}" = 1 ]; then
     echo "dry run: would write a new origin-verify value, then deploy web, edge and web"
     return 0
   fi
-  if [ "$sent" != "$(origin_verify_version "$secret")" ]; then
-    echo "a replacement is under way (CloudFront sends an older value): continuing with web, edge, web"
-  else
-    # get-random-password ends its text output with a line break; the value must not have one
-    aws secretsmanager get-random-password --region "$AWS_REGION" --exclude-punctuation --password-length 48 \
-        --query RandomPassword --output text | tr -d '\n' \
-      | aws secretsmanager put-secret-value --region "$AWS_REGION" --secret-id "$secret" \
-          --secret-string file:///dev/stdin >/dev/null || return 1
-    echo "the secret has a new value"
-  fi
+  case "$status" in
+    CREATE_COMPLETE|UPDATE_COMPLETE)
+      if [ "$sent" != "$current" ]; then
+        echo "a replacement is under way (CloudFront sends an older value): continuing with web, edge, web"
+      else
+        # get-random-password ends its text output with a line break; the value must not have one
+        aws secretsmanager get-random-password --region "$AWS_REGION" --exclude-punctuation --password-length 48 \
+            --query RandomPassword --output text | tr -d '\n' \
+          | aws secretsmanager put-secret-value --region "$AWS_REGION" --secret-id "$secret" \
+              --secret-string file:///dev/stdin >/dev/null || return 1
+        echo "the secret has a new value"
+      fi ;;
+    *)
+      echo "$EDGE_STACK is $status, so what CloudFront sends is not known: no new value is made, and the ALB accepts the current and the previous value until the edge stack is deployed" ;;
+  esac
+
   cmd_web || return 1
+  edge=$(stack_json "$EDGE_STACK") || return 1
+  wanted=$(origin_versions_wanted "$secret" "$edge" | wc -l) || return 1
+  if ! wait_origin_values "$wanted"; then
+    echo "CloudFront was not changed. Look at the load balancer controller, then run this command again." >&2
+    return 1
+  fi
   cmd_edge || return 1
-  cmd_web
+  cmd_web || return 1
+  if ! wait_origin_values 1; then
+    echo "CloudFront sends the new value, and the ALB still accepts an older one too. Run scripts/deploy.sh web again." >&2
+    return 1
+  fi
+  echo "the origin-verify value was replaced"
 }
 
 # Tells Cognito and the web server the CloudFront address: deploys core with PublicBaseUrl,

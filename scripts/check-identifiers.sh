@@ -36,10 +36,12 @@ EOF
 # Documentation account IDs that are safe to commit.
 allow='111122223333|123456789012'
 
+# Files that are not searched. Font files are named here because their tables look like
+# digit runs once NUL bytes are dropped; a text file beside them is still read.
 skip() {
   case "$1" in
     package-lock.json|*/package-lock.json) return 0 ;;
-    web/ui/fonts/*) return 0 ;;
+    web/ui/fonts/*.woff2|runner/fonts/*.otf) return 0 ;;
     web/ui/icons/*.png) return 0 ;;
   esac
   return 1
@@ -47,35 +49,59 @@ skip() {
 
 # --staged reads what is in the index, --all reads the working tree
 read_file() {
-  if [ "$mode" = "--staged" ]; then git show ":$1" 2>/dev/null; else cat "$1"; fi
+  if [ "$mode" = "--staged" ]; then
+    git show ":$1"
+  elif [ -L "$1" ]; then
+    readlink -- "$1"
+  else
+    cat -- "$1"
+  fi
 }
 
-if [ "$mode" = "--staged" ]; then
-  files=$(git diff --cached --name-only --diff-filter=ACMR)
-else
-  files=$(git ls-files)
-fi
+# Names are listed NUL-separated (-z): without it git prints a name that has Hangul or a
+# space in quotes, and the file behind such a name was never read.
+list_files() {
+  if [ "$mode" = "--staged" ]; then
+    git diff --cached --name-only --diff-filter=ACMR -z
+  else
+    git ls-files -z
+  fi
+}
+
+scratch=$(mktemp)
+trap 'rm -f "$scratch"' EXIT
 
 hits=0
-while IFS= read -r file; do
+errors=0
+while IFS= read -r -d '' file; do
   [ -n "$file" ] || continue
   skip "$file" && continue
-  if [ "$mode" != "--staged" ] && [ ! -f "$file" ]; then continue; fi
-  # binary files (fonts, images) and empty files have nothing to read
-  if ! read_file "$file" | grep -Iq .; then continue; fi
-  content=$(read_file "$file" | sed -E "s/($allow)/EXAMPLE-ACCOUNT/g")
+  # tracked, but deleted in the working tree
+  if [ "$mode" != "--staged" ] && [ ! -e "$file" ] && [ ! -L "$file" ]; then continue; fi
+  # Every file is searched as bytes with its NUL bytes dropped, so a stray NUL or a UTF-16
+  # encoding does not hide an identifier. A file that cannot be read is an error.
+  read_file "$file" 2>/dev/null | LC_ALL=C tr -d '\000' | LC_ALL=C sed -E "s/($allow)/EXAMPLE-ACCOUNT/g" > "$scratch"
+  if [ "${PIPESTATUS[0]}" != 0 ]; then
+    echo "check-identifiers: cannot read $file" >&2
+    errors=$((errors + 1))
+    continue
+  fi
   while IFS=$'\t' read -r name regex; do
     [ -n "$name" ] || continue
-    found=$(printf '%s\n' "$content" | grep -n -I -E -e "$regex" | cut -d: -f1)
+    found=$(LC_ALL=C grep -n -a -E -e "$regex" "$scratch" | cut -d: -f1)
     for line in $found; do
       echo "$file:$line: $name"
       hits=$((hits + 1))
     done
   done <<< "$patterns"
-done <<< "$files"
+done < <(list_files)
 
 if [ "$hits" -gt 0 ]; then
   echo "check-identifiers: $hits hit(s). Move real values to infra/env.local.sh." >&2
   exit 1
+fi
+if [ "$errors" -gt 0 ]; then
+  echo "check-identifiers: $errors file(s) could not be read, so the check is not complete." >&2
+  exit 2
 fi
 exit 0

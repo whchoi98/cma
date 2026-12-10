@@ -66,7 +66,14 @@ export function labelParts(label) {
 // characters is cut: a result can be one line of several hundred KB.
 export function previewLines(text, max = 3) {
   if (typeof text !== 'string' || text === '') return { lines: [], more: 0 };
-  const body = text.replace(/(\r?\n)+$/, '');
+  // Trailing line breaks are dropped by counting from the end. A regex such as
+  // /(\r?\n)+$/ takes quadratic time on a long run of line breaks in the middle.
+  let stop = text.length;
+  while (stop > 0 && text[stop - 1] === '\n') {
+    stop -= 1;
+    if (stop > 0 && text[stop - 1] === '\r') stop -= 1;
+  }
+  const body = text.slice(0, stop);
   if (body === '') return { lines: [], more: 0 };
   const lines = [];
   let from = 0;

@@ -57,7 +57,9 @@ case_ "short AROA word"      0 a.txt "$(j AROA MA) and AKIAH"
 case_ "example accounts"      0 a.txt "$(j 1111 2222 3333) and $(j 1234 5678 9012)"
 case_ "no identifiers"        0 a.txt "plain text, region ap-northeast-2, sg-example, vpc-id"
 case_ "lock file is skipped"  0 web/package-lock.json "account $acct here"
-case_ "font dir is skipped"   0 web/ui/fonts/note.txt "account $acct here"
+case_ "font file is skipped"  0 web/ui/fonts/a.woff2 "account $acct here"
+case_ "runner font is skipped" 0 runner/fonts/a.otf "account $acct here"
+case_ "text beside fonts is read" 1 web/ui/fonts/note.txt "account $acct here"
 case_ "tracked file, --all"   1 a.txt "account $acct here" --all
 
 # Output format: file:line: pattern name
@@ -76,13 +78,52 @@ bash "$script" --staged >/dev/null 2>&1
 if [ $? = 1 ]; then pass=$((pass + 1)); echo "PASS  staged content is checked"
 else fail=$((fail + 1)); echo "FAIL  staged content is checked"; fi
 
-# A binary file (a font, an image) is skipped without a warning.
-dir="$tmp/binary"; mkdir -p "$dir" && cd "$dir" || exit 2
-git init -q . && git config user.email t@example.com && git config user.name t
-printf 'OTTO\0\0\1 account %s\0\n' "$acct" > font.otf && git add font.otf
-out=$(bash "$script" --staged 2>&1)
-if [ $? = 0 ] && [ -z "$out" ]; then pass=$((pass + 1)); echo "PASS  binary file is skipped silently"
-else fail=$((fail + 1)); echo "FAIL  binary file is skipped silently"; echo "$out" | sed 's/^/      /'; fi
+# repo NAME: a new empty repository to stage files in
+repo() {
+  dir="$tmp/$1"; mkdir -p "$dir" && cd "$dir" || exit 2
+  git init -q . && git config user.email t@example.com && git config user.name t
+}
+# both NAME WANT: runs --staged, commits, runs --all; both must exit WANT
+both() {
+  local name=$1 want=$2 staged all
+  out=$(bash "$script" --staged 2>&1); staged=$?
+  git commit -q -m init --no-verify
+  out_all=$(bash "$script" --all 2>&1); all=$?
+  if [ "$staged" = "$want" ] && [ "$all" = "$want" ]; then pass=$((pass + 1)); echo "PASS  $name"
+  else fail=$((fail + 1)); echo "FAIL  $name (--staged exit $staged, --all exit $all, want $want)"; printf '%s\n%s\n' "$out" "$out_all" | sed 's/^/      /'; fi
+}
+
+# A binary file (a font, an image) without an identifier passes without a warning.
+repo binary
+printf 'OTTO\0\0\1 nothing to find \0\377\376\n' > font.otf && git add font.otf
+both "binary file without an identifier passes" 0
+if [ -z "$out$out_all" ]; then pass=$((pass + 1)); echo "PASS  binary file prints nothing"
+else fail=$((fail + 1)); echo "FAIL  binary file prints nothing"; echo "$out$out_all" | sed 's/^/      /'; fi
+
+# A NUL byte does not hide an identifier: such a file is read like any other.
+repo nul
+printf 'note\0 account %s\n' "$acct" > note.txt && git add note.txt
+both "identifier in a file with a NUL byte" 1
+
+# Text saved as UTF-16 is read.
+repo utf16
+printf 'account %s\n' "$acct" | iconv -f UTF-8 -t UTF-16 > wide.txt && git add wide.txt
+both "identifier in a UTF-16 file" 1
+
+# A file name git prints quoted (Hangul, a space) is read, and named as it is.
+repo quoted
+mkdir -p 문서 && printf 'ok\naccount %s\n' "$acct" > "문서/배포 메모.md" && git add -A
+both "identifier in a file with a Hangul name" 1
+if printf '%s\n' "$out" | grep -q '^문서/배포 메모.md:2: account-id$'; then pass=$((pass + 1)); echo "PASS  a Hangul file name is printed as it is"
+else fail=$((fail + 1)); echo "FAIL  a Hangul file name is printed as it is"; echo "$out" | sed 's/^/      /'; fi
+
+# A tracked file that cannot be read is an error, never a pass.
+repo unreadable
+printf 'clean\n' > a.txt && git add a.txt && git commit -q -m init --no-verify && chmod 000 a.txt
+out=$(bash "$script" --all 2>&1); got=$?
+chmod 644 a.txt
+if [ "$got" = 2 ] && printf '%s\n' "$out" | grep -q 'a.txt'; then pass=$((pass + 1)); echo "PASS  an unreadable file stops the check"
+else fail=$((fail + 1)); echo "FAIL  an unreadable file stops the check (exit $got, want 2)"; echo "$out" | sed 's/^/      /'; fi
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

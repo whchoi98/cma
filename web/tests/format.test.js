@@ -76,6 +76,18 @@ test('previewLines keeps 3 lines and counts the rest', () => {
   assert.deepEqual(huge, { lines: ['가나다라', '가나다라', '가나다라'], more: 99997 });
 });
 
+test('previewLines reads a long run of blank lines in linear time', () => {
+  // a result with tens of thousands of blank lines in the middle froze the tab
+  const text = `first${'\n'.repeat(60000)}last${'\r\n'.repeat(3)}`;
+  const started = performance.now();
+  const preview = previewLines(text);
+  const elapsed = performance.now() - started;
+  assert.deepEqual(preview, { lines: ['first', '', ''], more: 59998 });
+  assert.ok(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
+  assert.deepEqual(previewLines('\n'.repeat(60000)), { lines: [], more: 0 });
+  assert.deepEqual(previewLines('a\r'), { lines: ['a'], more: 0 });
+});
+
 test('resultText keeps markup as plain text', () => {
   const html = '<script>alert(1)</script><img src=x onerror=alert(2)>';
   assert.equal(resultText({ content: [{ type: 'text', text: html }] }), html);

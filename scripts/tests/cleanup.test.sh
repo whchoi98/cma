@@ -168,6 +168,9 @@ if [ "$code" = 1 ] && [ -z "$(deleted)" ] && echo "$out" | grep -q "refused"; th
 fresh; echo "describe-stacks" > "$root/state/broken"; run edge --yes
 if [ "$code" = 1 ] && [ -z "$(deleted)" ] && echo "$out" | grep -q "refused"; then ok "a stack CloudFormation does not answer about is not deleted"; else no "a stack CloudFormation does not answer about is not deleted" "$out"$'\n'"$(deleted)"; fi
 
+fresh; sed -i 's/^export KUBE_CONTEXT=.*/export KUBE_CONTEXT=""/' "$root/infra/env.local.sh"; rm "$root/state/stack-cma-desk-edge"; run web --yes
+if [ "$code" = 1 ] && [ -z "$(deleted)" ] && ! echo "$calls" | grep -q '^kubectl'; then ok "an empty KUBE_CONTEXT is refused before kubectl runs"; else no "an empty KUBE_CONTEXT is refused before kubectl runs" "$out"$'\n'"$(echo "$calls" | grep '^kubectl')"; fi
+
 fresh; run runner-images --yes
 if [ "$code" = 0 ] && echo "$calls" | grep -q "batch-delete-image.*sha256:two" && ! echo "$calls" | grep -q "batch-delete-image.*sha256:one"; then
   ok "runner-images keeps the image the runtime uses"
