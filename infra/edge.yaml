@@ -15,6 +15,9 @@ Parameters:
   OriginVerifySecretArn:
     Type: String
     Description: The secret whose value CloudFront sends in X-Origin-Verify.
+  OriginVerifyVersion:
+    Type: String
+    Description: Version ID of the secret value to send. A new value has a new ID, and that change is what makes CloudFormation update the header.
 
 Resources:
   VpcOrigin:
@@ -49,7 +52,7 @@ Resources:
               OriginKeepaliveTimeout: 60
             OriginCustomHeaders:
               - HeaderName: X-Origin-Verify
-                HeaderValue: !Sub "{{resolve:secretsmanager:${OriginVerifySecretArn}:SecretString}}"
+                HeaderValue: !Sub "{{resolve:secretsmanager:${OriginVerifySecretArn}:SecretString:::${OriginVerifyVersion}}}"
         # The API, the login routes and the page: never cached, everything of the viewer's
         # request goes to the server, and streams are not compressed.
         DefaultCacheBehavior:

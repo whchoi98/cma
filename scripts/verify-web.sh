@@ -143,11 +143,18 @@ if [ "$default_action" = "80 HTTP fixed-response 403" ]; then
 else
   fail "listener default action is '${default_action:-missing}'"
 fi
-forwarding=$(awsr elbv2 describe-rules --listener-arn "$(echo "$listener" | jq -r '.ListenerArn // empty')" --output json 2>/dev/null \
+#    The values are counted, not read: two mean a replacement of the value was not finished.
+rules=$(awsr elbv2 describe-rules --listener-arn "$(echo "$listener" | jq -r '.ListenerArn // empty')" --output json 2>/dev/null)
+forwarding=$(echo "$rules" \
   | jq -r '[.Rules[] | select(.IsDefault | not) | select(any(.Actions[]; .Type == "forward"))
             | [.Conditions[] | select(.Field == "http-header") | .HttpHeaderConfig.HttpHeaderName] | join(",")] | join(" ")')
-if [ "$forwarding" = "X-Origin-Verify" ]; then
-  pass "the only forwarding rule requires the header X-Origin-Verify"
+accepted=$(echo "$rules" \
+  | jq -r '[.Rules[] | select(.IsDefault | not) | select(any(.Actions[]; .Type == "forward"))
+            | .Conditions[] | select(.Field == "http-header") | .HttpHeaderConfig.Values[]] | length')
+if [ "$forwarding" = "X-Origin-Verify" ] && [ "$accepted" = 1 ]; then
+  pass "the only forwarding rule requires the header X-Origin-Verify and accepts one value"
+elif [ "$forwarding" = "X-Origin-Verify" ]; then
+  fail "the forwarding rule accepts ${accepted:-0} values for X-Origin-Verify: a replacement was not finished (run scripts/deploy.sh rotate-origin again)"
 else
   fail "forwarding rules require: '${forwarding:-none}' (want exactly one rule on X-Origin-Verify)"
 fi

@@ -213,3 +213,27 @@ Result: all checks passed.
 `scripts/verify-web.sh`에 이 두 가지를 확인하는 항목을 추가했다. 고치기 전에는 실패했고(`of 2 Pods, 0 wait 15 seconds or more before they stop and 0 have a readiness gate the ALB has passed`) 배포 뒤에는 통과했다(12:56:58, 열 항목 모두 통과). 롤아웃은 Pod 두 개에 110초쯤 걸린다.
 
 교체되는 Pod에 열려 있던 스트림은 대기 시간이 끝나면 끊긴다. 화면이 다시 연결하고 빠진 이벤트를 목록으로 채운다. 다시 연결하는 동작은 화면 로직의 단위 테스트(`web/tests/connection.test.js`)로 확인했고, 배포된 환경에서 Pod 교체와 함께 확인하지는 않았다.
+
+## origin 확인 값 교체
+
+CloudFront가 보내는 `X-Origin-Verify` 값을 서비스 중에 교체하는 절차를 만들고 실행해 확인했다.
+
+처음 구성으로는 교체할 수 없었다. edge 스택은 비밀을 dynamic reference로 읽는데, CloudFormation은 reference의 문자열이 같으면 비밀 값이 바뀌어도 자원을 갱신하지 않는다(CloudFormation 사용 설명서의 dynamic reference 항목). ALB 규칙과 CloudFront의 값을 같은 순간에 바꿀 방법도 없어서, 한쪽만 바뀐 동안에는 모든 요청이 403이 된다.
+
+고친 내용은 세 가지다.
+
+- `infra/edge.yaml`이 비밀의 버전 ID(`OriginVerifyVersion`)를 받아 reference에 넣는다. 값이 바뀌면 버전 ID가 바뀌고, 그 변경이 CloudFront 배포를 갱신하게 한다.
+- `scripts/deploy.sh web`은 edge 스택이 보내는 버전이 비밀의 현재 버전과 다르면 ALB 규칙에 두 값을 모두 넣는다. 같으면 현재 값만 넣는다.
+- `scripts/deploy.sh rotate-origin`이 새 값 저장, `web`, `edge`, `web`을 순서대로 실행한다. 새 값은 출력하지 않는다.
+
+실행 기록이다. CloudFront 주소의 `/healthz`를 초당 5회쯤 요청하면서 실행했다.
+
+| 시각 | 단계 | 결과 |
+| --- | --- | --- |
+| 13:00:43 | `deploy.sh edge` (버전 ID를 넣는 갱신, 값은 그대로) | 99초, `UPDATE_COMPLETE` |
+| 13:02:24 | `deploy.sh rotate-origin` | 105초. 새 값 저장, ALB가 두 값을 받음, CloudFront가 새 값을 보냄, ALB가 새 값만 받음 |
+| 13:04:09 | `verify-web.sh`, `verify-edge.sh` | 모든 항목 통과 |
+
+13:00:44부터 13:05:26까지 보낸 요청 1,575건이 모두 200이었다. 끝난 뒤 비밀에는 `AWSCURRENT`와 `AWSPREVIOUS` 버전이 있고, edge 스택의 버전 ID는 현재 버전과 같고, ALB 규칙이 받는 값은 하나다. `scripts/verify-web.sh`는 규칙이 받는 값의 수를 세고(값은 읽지 않는다) 둘이면 교체가 끝나지 않은 것으로 보고 실패한다.
+
+확인하지 않은 것: 이전 값을 붙인 요청이 교체 뒤에 거절되는지는 직접 보내 확인하지 못했다. ALB의 보안 그룹이 CloudFront VPC origin 밖의 요청을 받지 않기 때문이다. 규칙에 값이 하나만 남은 것으로 갈음했다.

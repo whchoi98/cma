@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Step-by-step deployment of CMA Desk.
 #
-#   scripts/deploy.sh <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]
+#   scripts/deploy.sh <core|web-search|runner|skills|agent|web|edge|callback|rotate-origin|status> [--dry-run]
 #
 # --dry-run creates a change set, prints what would change, and deletes the change set.
 # Real values come from infra/env.local.sh (written by scripts/preflight.sh --emit-env).
@@ -187,7 +187,7 @@ cmd_agent() {
 }
 
 # The variables infra/k8s/web.yaml takes. envsubst replaces these and nothing else.
-WEB_VARS='${IMAGE} ${TABLE_NAME} ${BUCKET_NAME} ${RUNTIME_ARN} ${COGNITO_DOMAIN} ${COGNITO_CLIENT_ID} ${COGNITO_USER_POOL_ID} ${COOKIE_KEY_SECRET_ID} ${PUBLIC_BASE_URL} ${ALB_SUBNET_IDS} ${ALB_SG_ID} ${ALB_BACKEND_SG_ID} ${ORIGIN_VERIFY}'
+WEB_VARS='${IMAGE} ${TABLE_NAME} ${BUCKET_NAME} ${RUNTIME_ARN} ${COGNITO_DOMAIN} ${COGNITO_CLIENT_ID} ${COGNITO_USER_POOL_ID} ${COOKIE_KEY_SECRET_ID} ${PUBLIC_BASE_URL} ${ALB_SUBNET_IDS} ${ALB_SG_ID} ${ALB_BACKEND_SG_ID} ${ORIGIN_VERIFY_VALUES}'
 WEB_NAMESPACE="cma-desk"
 WEB_ALB_NAME="cma-desk-icn-private"
 
@@ -217,16 +217,41 @@ push_web_image() {
   echo "pushed image tag $tag"
 }
 
-# Prints infra/k8s/web.yaml with its variables filled. The text holds the origin-verify
-# value: pipe it to kubectl, never to a file or the terminal.
-web_manifest() {
-  local origin_verify public_url
-  origin_verify=$(aws secretsmanager get-secret-value --region "$AWS_REGION" \
-    --secret-id "$(stack_output "$CORE_STACK" OriginVerifySecretArn)" --query SecretString --output text 2>/dev/null)
-  # letters and digits only: the value goes into JSON inside a YAML string
-  if ! [[ "$origin_verify" =~ ^[A-Za-z0-9]{32,}$ ]]; then
+# origin_verify_version <secret>: the version ID of the secret's current value
+origin_verify_version() {
+  aws secretsmanager describe-secret --region "$AWS_REGION" --secret-id "$1" --output json 2>/dev/null \
+    | jq -r '.VersionIdsToStages // {} | to_entries[] | select(.value | index("AWSCURRENT")) | .key'
+}
+
+# origin_verify_value <secret> [version-id]: the value, the current one without an ID.
+# Letters and digits only, because it goes into JSON inside a YAML string.
+origin_verify_value() {
+  local value
+  value=$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$1" \
+    ${2:+--version-id "$2"} --query SecretString --output text 2>/dev/null)
+  if ! [[ "$value" =~ ^[A-Za-z0-9]{32,}$ ]]; then
     echo "the origin-verify secret could not be read or has an unexpected form" >&2
     return 1
+  fi
+  printf '%s' "$value"
+}
+
+# Prints infra/k8s/web.yaml with its variables filled. The text holds the origin-verify
+# value: pipe it to kubectl, never to a file or the terminal.
+#
+# The ALB accepts the secret's current value. While CloudFront still sends an older one
+# (the edge stack names the version it sends), the ALB accepts that one as well, so
+# replacing the value never refuses a request: see cmd_rotate_origin.
+web_manifest() {
+  local secret current sent older values public_url
+  secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
+  current=$(origin_verify_value "$secret") || return 1
+  values="\"$current\""
+  sent=$(stack_parameter "$EDGE_STACK" OriginVerifyVersion)
+  if [ -n "$sent" ] && [ "$sent" != "$(origin_verify_version "$secret")" ]; then
+    older=$(origin_verify_value "$secret" "$sent") || return 1
+    values="$values,\"$older\""
+    echo "the ALB also accepts the value CloudFront sends now, until the edge stack is deployed" >&2
   fi
   # the address the Cognito client allows; until the edge stack exists there is none
   public_url=$(stack_parameter "$CORE_STACK" PublicBaseUrl)
@@ -242,7 +267,7 @@ web_manifest() {
   ALB_SUBNET_IDS=$ALB_SUBNET_IDS \
   ALB_SG_ID=$(stack_output "$CORE_STACK" AlbSecurityGroupId) \
   ALB_BACKEND_SG_ID=$ALB_BACKEND_SG_ID \
-  ORIGIN_VERIFY=$origin_verify \
+  ORIGIN_VERIFY_VALUES=$values \
     envsubst "$WEB_VARS" < "$CMA_ROOT/infra/k8s/web.yaml"
 }
 
@@ -293,15 +318,51 @@ cmd_web() {
 
 # Creates the CloudFront distribution and the VPC origin in front of the internal ALB.
 cmd_edge() {
-  local alb arn dns secret
+  local alb arn dns secret version
   alb=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --names "$WEB_ALB_NAME" --output json 2>/dev/null)
   arn=$(echo "$alb" | jq -r '.LoadBalancers[0].LoadBalancerArn // empty')
   dns=$(echo "$alb" | jq -r '.LoadBalancers[0].DNSName // empty')
   if [ -z "$arn" ] || [ -z "$dns" ]; then echo "deploy web first: the ALB $WEB_ALB_NAME does not exist" >&2; return 1; fi
   secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
   if [ -z "$secret" ]; then echo "deploy core first: OriginVerifySecretArn is missing" >&2; return 1; fi
+  version=$(origin_verify_version "$secret")
+  if [ -z "$version" ]; then echo "the origin-verify secret has no current version" >&2; return 1; fi
   deploy_stack "$EDGE_STACK" "$CMA_ROOT/infra/edge.yaml" "$AWS_REGION" \
-    "AlbArn=$arn" "AlbDnsName=$dns" "OriginVerifySecretArn=$secret"
+    "AlbArn=$arn" "AlbDnsName=$dns" "OriginVerifySecretArn=$secret" "OriginVerifyVersion=$version"
+}
+
+# Replaces the origin-verify value without refusing a request:
+#   1. a new random value becomes the secret's current value (it is never printed)
+#   2. web: the ALB accepts the new value and the one CloudFront still sends
+#   3. edge: CloudFront sends the new value (the stack waits until every edge location has it)
+#   4. web: the ALB accepts the new value only
+# If a step fails, run the remaining steps by hand (deploy.sh web, edge, web) in this order.
+cmd_rotate_origin() {
+  local secret sent
+  secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
+  if [ -z "$secret" ]; then echo "deploy core first: OriginVerifySecretArn is missing" >&2; return 1; fi
+  sent=$(stack_parameter "$EDGE_STACK" OriginVerifyVersion)
+  if [ -z "$sent" ]; then
+    echo "deploy edge first: the edge stack does not name the secret version CloudFront sends" >&2
+    return 1
+  fi
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    echo "dry run: would write a new origin-verify value, then deploy web, edge and web"
+    return 0
+  fi
+  if [ "$sent" != "$(origin_verify_version "$secret")" ]; then
+    echo "a replacement is under way (CloudFront sends an older value): continuing with web, edge, web"
+  else
+    # get-random-password ends its text output with a line break; the value must not have one
+    aws secretsmanager get-random-password --region "$AWS_REGION" --exclude-punctuation --password-length 48 \
+        --query RandomPassword --output text | tr -d '\n' \
+      | aws secretsmanager put-secret-value --region "$AWS_REGION" --secret-id "$secret" \
+          --secret-string file:///dev/stdin >/dev/null || return 1
+    echo "the secret has a new value"
+  fi
+  cmd_web || return 1
+  cmd_edge || return 1
+  cmd_web
 }
 
 # Tells Cognito and the web server the CloudFront address: deploys core with PublicBaseUrl,
@@ -349,8 +410,9 @@ main() {
     web) cmd_web ;;
     edge) cmd_edge ;;
     callback) cmd_callback ;;
+    rotate-origin) cmd_rotate_origin ;;
     *)
-      echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;
+      echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|rotate-origin|status> [--dry-run]" >&2; exit 2 ;;
   esac
 }
 
