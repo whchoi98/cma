@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatToolLabel, previewLines, resultText, searchResults, toolKey } from '../ui/format.js';
+import { formatToolLabel, labelParts, previewLines, resultText, searchResults, toolKey } from '../ui/format.js';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const builtin = (name, input) => ({ type: 'agent.tool_use', name, input });
@@ -114,4 +114,14 @@ test('searchResults drops non-http links', () => {
   const found = searchResults(resultText(real));
   assert.ok(found.length >= 3);
   for (const item of found) assert.match(item.url, /^https?:\/\//);
+});
+
+test('labelParts splits a label into the tool name and its arguments', () => {
+  assert.deepEqual(labelParts('Bash(python3 chart.py)'), ['Bash', '(python3 chart.py)']);
+  assert.deepEqual(labelParts('Bash(echo "(a)")'), ['Bash', '(echo "(a)")']);
+  assert.deepEqual(labelParts('seoul - get_crowd (MCP)(place: "성수카페거리")'), ['seoul - get_crowd (MCP)', '(place: "성수카페거리")']);
+  assert.deepEqual(labelParts('seoul - list_places (MCP)'), ['seoul - list_places (MCP)', '']);
+  assert.deepEqual(labelParts('Bash()'), ['Bash', '()']);
+  assert.deepEqual(labelParts('plain'), ['plain', '']);
+  assert.deepEqual(labelParts(''), ['', '']);
 });

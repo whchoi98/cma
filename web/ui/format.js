@@ -52,6 +52,16 @@ export function formatToolLabel(event) {
   return `${title}(${cut(oneLine(arg), MAX_ARGS)})`;
 }
 
+// A label as [tool name, arguments]: `Bash` and `(python3 chart.py)`. The name of an MCP
+// tool ends with ` (MCP)`.
+export function labelParts(label) {
+  if (typeof label !== 'string') return ['', ''];
+  const mcp = /^(.*? \(MCP\))(\(.*\))?$/s.exec(label);
+  if (mcp) return [mcp[1], mcp[2] ?? ''];
+  const open = label.indexOf('(');
+  return open < 0 ? [label, ''] : [label.slice(0, open), label.slice(open)];
+}
+
 // The first `max` lines of a result and how many lines follow. A line longer than 500
 // characters is cut: a result can be one line of several hundred KB.
 export function previewLines(text, max = 3) {
