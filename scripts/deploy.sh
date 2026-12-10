@@ -291,6 +291,33 @@ cmd_web() {
   echo "ALB address: ${address%%-*}-$WEB_ALB_NAME-….${address#*.}"
 }
 
+# Creates the CloudFront distribution and the VPC origin in front of the internal ALB.
+cmd_edge() {
+  local alb arn dns secret
+  alb=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --names "$WEB_ALB_NAME" --output json 2>/dev/null)
+  arn=$(echo "$alb" | jq -r '.LoadBalancers[0].LoadBalancerArn // empty')
+  dns=$(echo "$alb" | jq -r '.LoadBalancers[0].DNSName // empty')
+  if [ -z "$arn" ] || [ -z "$dns" ]; then echo "deploy web first: the ALB $WEB_ALB_NAME does not exist" >&2; return 1; fi
+  secret=$(stack_output "$CORE_STACK" OriginVerifySecretArn)
+  if [ -z "$secret" ]; then echo "deploy core first: OriginVerifySecretArn is missing" >&2; return 1; fi
+  deploy_stack "$EDGE_STACK" "$CMA_ROOT/infra/edge.yaml" "$AWS_REGION" \
+    "AlbArn=$arn" "AlbDnsName=$dns" "OriginVerifySecretArn=$secret"
+}
+
+# Tells Cognito and the web server the CloudFront address: deploys core with PublicBaseUrl,
+# then the web server, whose PUBLIC_BASE_URL is read from that parameter.
+cmd_callback() {
+  local domain
+  domain=$(stack_output "$EDGE_STACK" DistributionDomainName)
+  if [ -z "$domain" ]; then echo "deploy edge first: DistributionDomainName is missing" >&2; return 1; fi
+  cmd_core "PublicBaseUrl=https://$domain"
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    echo "dry run: the web server would be deployed again with the CloudFront address"
+    return 0
+  fi
+  cmd_web
+}
+
 cmd_status() {
   printf '%-22s %-16s %s\n' "$CORE_STACK" "$AWS_REGION" "$(stack_status "$CORE_STACK" "$AWS_REGION")"
   printf '%-22s %-16s %s\n' "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION" "$(stack_status "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION")"
@@ -320,8 +347,8 @@ main() {
     status) cmd_status ;;
     agent) cmd_agent ;;
     web) cmd_web ;;
-    edge|callback)
-      echo "'$command' is not implemented yet." >&2; exit 2 ;;
+    edge) cmd_edge ;;
+    callback) cmd_callback ;;
     *)
       echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;
   esac

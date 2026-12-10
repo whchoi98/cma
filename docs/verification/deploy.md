@@ -88,3 +88,40 @@ Result: all checks passed.
 ```
 
 마지막 항목은 클러스터 안에서도 ALB에 요청을 보낼 수 없다는 확인이다. ALB의 보안 그룹은 CloudFront VPC origin의 보안 그룹에서 오는 80번 포트만 허용한다. 이 요청은 5초 안에 응답을 받지 못해야 통과다. 이름을 찾지 못하거나 연결이 거부된 경우는 통과로 보지 않는다.
+
+## CloudFront와 VPC origin
+
+`scripts/deploy.sh edge`를 12:23:44에 실행했고 스택 `cma-desk-edge`는 12:29:52에 `CREATE_COMPLETE`가 됐다. VPC origin 생성에 2분 35초, 배포(distribution) 생성까지 합쳐 6분이 걸렸다.
+
+이어서 `scripts/deploy.sh callback`을 12:30:02에 실행했다. `cma-desk-core`를 `PublicBaseUrl`에 CloudFront 주소를 설정해 다시 배포하고(`UPDATE_COMPLETE`, Cognito 클라이언트의 콜백과 로그아웃 주소 추가), 웹 서버를 같은 주소의 `PUBLIC_BASE_URL`로 다시 배포했다. 롤아웃은 12:33:17에 끝났다. 이미지는 저장소에 있는 태그를 그대로 썼다.
+
+`scripts/verify-edge.sh`의 출력이다. CloudFront 주소는 출력하지 않는다.
+
+```text
+# cma-desk edge
+
+Run at 2026-12-10T12:33:24Z. Stack status: CREATE_COMPLETE.
+
+- [PASS] /healthz answers 200 through CloudFront
+- [PASS] /api/me answers 401 with Cache-Control: no-store
+- [PASS] /sw.js answers 200 with Cache-Control: no-cache
+- [PASS] /manifest.webmanifest answers 200 with Cache-Control: no-cache
+- [PASS] the script under /assets/ answers with Cache-Control: public, max-age=31536000, immutable
+- [PASS] a repeated request for it is served from the CloudFront cache
+- [PASS] an http:// request is redirected to https:// (301)
+- [PASS] /auth/login answers 302 to the Cognito sign-in page, with this address as the callback
+- [PASS] the page carries a Content-Security-Policy header
+
+Result: all checks passed.
+```
+
+다시 배포한 뒤 `scripts/verify-web.sh`도 다시 실행했다(12:34:52). 아홉 항목이 모두 통과했고 대상 항목은 `2 of 2 targets are healthy (2 more draining after a rollout)`였다. 롤아웃으로 교체된 Pod는 등록 해제 대기 시간 동안 `draining` 상태로 남고 요청을 받지 않으므로 판정에서 제외한다.
+
+### 클러스터의 자동 계측
+
+다시 배포한 Pod에는 `icn-eks-01`의 CloudWatch Application Signals 자동 계측이 적용됐다. 클러스터의 CloudWatch 운영자가 Deployment의 Pod 템플릿에 `cloudwatch.aws.amazon.com/auto-annotate-*`와 `instrumentation.opentelemetry.io/inject-*` annotation을 추가했고, 새 Pod에 init 컨테이너 4개(java, nodejs, python, dotnet)와 `OTEL_*` 환경 변수가 추가됐다. 이 저장소의 manifest에는 없는 내용이고 공용 클러스터의 설정이므로 변경하지 않았다.
+
+- 웹 서버는 계측이 적용된 상태로 위 확인을 모두 통과했다.
+- 요청의 경로와 응답 코드, AWS SDK 호출이 같은 계정의 CloudWatch로 전송된다. 대화 내용은 요청 본문이므로 전송 대상이 아니다.
+- Pod 안에서 `node`를 실행하면 계측 라이브러리의 안내 줄이 먼저 출력된다. `scripts/verify-web.sh`는 자기 결과 줄만 읽는다.
+- 계측을 제외하려면 클러스터의 CloudWatch Observability 설정에서 이 네임스페이스를 제외해야 한다. 공용 설정이므로 클러스터 소유자가 정한다.

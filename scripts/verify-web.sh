@@ -100,18 +100,23 @@ else
   fail "ALB security groups differ from the two named ($(echo "$have" | wc -w) attached)"
 fi
 
-# 4. every target is healthy
+# 4. every target is healthy. After a rollout the Pods that left stay listed as draining
+#    for the deregistration delay; they get no requests and are not counted.
 groups=$(awsr elbv2 describe-target-groups --load-balancer-arn "$alb_arn" --query "TargetGroups[].TargetGroupArn" --output text 2>/dev/null)
 healthy=0
 total=0
+draining=0
 for group in $groups; do
   states=$(awsr elbv2 describe-target-health --target-group-arn "$group" --query "TargetHealthDescriptions[].TargetHealth.State" --output text 2>/dev/null)
   for state in $states; do
+    if [ "$state" = "draining" ]; then draining=$((draining + 1)); continue; fi
     total=$((total + 1))
     [ "$state" = "healthy" ] && healthy=$((healthy + 1))
   done
 done
-if [ "$total" -ge 2 ] && [ "$healthy" = "$total" ]; then pass "$healthy of $total targets are healthy"; else fail "$healthy of $total targets are healthy (need 2 or more, all healthy)"; fi
+note=""
+[ "$draining" -gt 0 ] && note=" ($draining more draining after a rollout)"
+if [ "$total" -ge 2 ] && [ "$healthy" = "$total" ]; then pass "$healthy of $total targets are healthy$note"; else fail "$healthy of $total targets are healthy (need 2 or more, all healthy)$note"; fi
 
 # 5. the listener answers 403 by default, and only the origin-verify rule forwards.
 #    The rule's header value is the secret: only the header name and the action are read.
@@ -137,10 +142,12 @@ pod=$(echo "$pods" | jq -r '.items[0].metadata.name // empty')
 if [ -z "$address" ] || [ -z "$pod" ]; then
   fail "no ALB address or no Pod for the request from inside the cluster"
 else
-  answer=$(kube -n "$WEB_NAMESPACE" exec "$pod" -- node -e '
+  # The cluster may add instrumentation that prints its own lines first: only the line
+  # this program prints is read.
+  answer=$(kube -n "$WEB_NAMESPACE" exec "$pod" -c web -- node -e '
     fetch("http://" + process.argv[1] + "/healthz", { signal: AbortSignal.timeout(5000) })
       .then((r) => console.log("answered " + r.status), (e) => console.log("no answer: " + ((e.cause && e.cause.code) || e.name || "error")));
-  ' "$address" 2>/dev/null)
+  ' "$address" 2>/dev/null | grep -E '^(answered|no answer)' | tail -1)
   # Only a timeout shows a security group dropping the packets. A name that does not
   # resolve (ENOTFOUND, a new ALB) or a refused connection proves nothing.
   case "$answer" in
