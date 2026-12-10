@@ -25,7 +25,7 @@ flowchart LR
 | 구성 요소 | 하는 일 | 정의한 곳 |
 | --- | --- | --- |
 | CloudFront 배포 | 유일한 외부 진입점이다. `/assets/*`와 `/icons/*`만 캐시하고 나머지는 캐시하지 않는다. | `infra/edge.yaml` |
-| VPC origin과 내부 ALB | ALB는 `icn-eks-01` VPC의 private subnet에 있다. 보안 그룹은 CloudFront VPC origin 서비스의 보안 그룹에서 오는 80번 포트만 허용한다. 리스너는 `X-Origin-Verify` 헤더가 맞는 요청만 Pod로 보내고 나머지는 403으로 답한다. | `infra/edge.yaml`, `infra/k8s/web.yaml` |
+| VPC origin과 내부 ALB | ALB는 `icn-eks-01` VPC의 private subnet에 있다. 보안 그룹은 CloudFront VPC origin 서비스의 보안 그룹에서 오는 80번 포트만 허용한다. 리스너는 `X-Origin-Verify` 헤더가 맞는 요청만 Pod로 보내고 나머지는 403으로 답한다. | `infra/edge.yaml`, `infra/k8s/web.yaml`, 보안 그룹은 `infra/core.yaml` |
 | `cma-desk-web` Pod | Node.js 웹 서버다. 화면 제공, 로그인 확인, CMA API 호출, 이벤트 스트림의 SSE 전달을 한다. 네임스페이스 `cma-desk`에 복제 2개가 서로 다른 영역에서 실행된다. | `web/`, `infra/k8s/web.yaml` |
 | CMA 에이전트 `cma-desk` | 시스템 프롬프트, 내장 도구, MCP 서버 둘, Skills 폴더를 정의한다. ID는 SSM 파라미터 `/cma-desk/agent-id`에 있다. | `agent/` |
 | AgentCore Runtime `cma_desk_runner` | 플랫폼 버전 V2. 세션마다 tool runner 컨테이너 하나를 실행해 `bash`, `read`, `write` 같은 내장 도구를 처리한다. 유휴 시간은 900초다. | `infra/core.yaml`, `runner/` |
@@ -55,9 +55,9 @@ flowchart LR
 
 | 역할 | 누가 쓰는지 | 권한 |
 | --- | --- | --- |
-| 웹 서버 역할 | `cma-desk-web` Pod(Pod Identity) | CMA 작업, 이 런타임과 세 추론 프로파일과 `outputs/` 폴더를 쓰는 세션 생성, 두 게이트웨이를 쓰는 세션 생성과 갱신, DynamoDB 테이블, S3 `outputs/` 읽기와 `skills/` 목록, SSM 파라미터 읽기, 쿠키 키 읽기. `CreateAnthropicSessionConnection`은 거부한다. |
+| 웹 서버 역할 | `cma-desk-web` Pod(Pod Identity) | CMA 작업, 이 런타임과 세 추론 프로파일과 `outputs/` 폴더를 쓰는 세션 생성, 두 게이트웨이를 쓰는 세션 생성과 갱신, DynamoDB 테이블, S3 `outputs/`와 `skills/`의 목록과 읽기, SSM 파라미터 읽기, 쿠키 키 읽기. `CreateAnthropicSessionConnection`은 거부한다. |
 | 세션 역할 | Bedrock 서비스가 세션마다 맡는다 | 세 추론 프로파일의 모델 호출, 이 런타임의 `InvokeAgentRuntime`, `StopRuntimeSession`, `GetAgentRuntime`, 두 게이트웨이의 `InvokeGateway`. 태그 `ManagedAgentsExecutionRole=enabled`가 있어야 한다. |
-| tool runner 역할 | 런타임 컨테이너 | ECR pull, 로그 쓰기, 세션 연결, 자기 세션의 `outputs/<세션 ID>/` 읽기와 쓰기, `skills/` 읽기. 이 권한이 로그인한 사용자가 `bash`로 쓸 수 있는 권한이므로 더 추가하지 않는다. |
+| tool runner 역할 | 런타임 컨테이너 | ECR pull, 로그 쓰기, 세션 연결, 워크로드 접근 token 발급(`GetWorkloadAccessToken`), 자기 세션의 `outputs/<세션 ID>/` 읽기와 쓰기, `skills/` 읽기. 이 권한이 로그인한 사용자가 `bash`로 쓸 수 있는 권한이므로 더 추가하지 않는다. |
 | 서울 게이트웨이 역할 | 게이트웨이 `cma-desk-seoul` | Seoul MCP 런타임의 `InvokeAgentRuntime` |
 | 도쿄 게이트웨이 역할 | 게이트웨이 `cma-desk-web-search` | Web Search Tool connector가 요구하는 서비스 역할 권한 |
 

@@ -1,0 +1,72 @@
+# Changelog
+
+<a href="#english"><img src="https://img.shields.io/badge/lang-English-blue.svg" alt="English"></a>
+<a href="#korean"><img src="https://img.shields.io/badge/lang-한국어-red.svg" alt="Korean"></a>
+
+---
+
+<a id="english"></a>
+
+# English
+
+All notable changes to this project will be documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Add a browser terminal for Claude Managed Agents on Amazon Bedrock with a streamed transcript, tool call display, slash commands, a permission dialog, permission modes, and a status line
+- Add per-session model selection among Opus 5.5, Sonnet 5.5, and Haiku 5.5
+- Add two MCP tools for the agent: the Seoul open data server and Amazon Bedrock AgentCore Web Search, whose answers carry source links
+- Add the Skills `seoul-briefing`, `seoul-chart`, and `seoul-report`, and a side panel that lists Skills, MCP servers, and output files
+- Add the tool runner image on AgentCore Runtime (V2) with an output folder per session
+- Add Cognito login with a signed session cookie; sign-up is disabled and `scripts/create-user.sh` creates users
+- Add PWA installation with a service worker that caches the app shell only, and optional notifications
+- Add staged deployment with `scripts/deploy.sh` on the path CloudFront, VPC origin, internal ALB, EKS Pod, with read-only verification scripts and `scripts/cleanup.sh`
+- Add rotation of the origin verification value without refused requests (`scripts/deploy.sh rotate-origin`)
+- Add a sample mode that runs the web server locally without AWS or login
+- Add an API reference, an onboarding guide, reference documents for each implementation layer, and a detailed architecture figure in the README
+
+### Changed
+- Keep a stopping Pod serving for 20 seconds while the ALB takes it out of rotation
+- Accept an email-form user name in `scripts/create-user.sh`
+- Lower the user pool password minimum from 12 to 8 characters
+
+### Security
+- Limit the tool runner's session connection to its own session
+- Block commits that hold an environment identifier with `scripts/check-identifiers.sh` in the pre-commit hook
+
+---
+
+<a id="korean"></a>
+
+# 한국어
+
+이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
+이 문서는 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)를 기반으로 하며,
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html)을 따릅니다.
+
+## [Unreleased]
+
+### Added
+- Claude Managed Agents on Amazon Bedrock용 브라우저 터미널 추가: 스트리밍 대화 기록, 도구 호출 표시, 슬래시 명령, 권한 확인 상자, 권한 모드, 상태 줄
+- 세션마다 Opus 5.5, Sonnet 5.5, Haiku 5.5 가운데 모델을 고르는 기능 추가
+- 에이전트의 MCP 도구 두 가지 추가: 서울 공공데이터 서버와 답에 출처 링크가 붙는 Amazon Bedrock AgentCore Web Search
+- Skill `seoul-briefing`, `seoul-chart`, `seoul-report`와 Skills, MCP 서버, 출력 파일을 보여 주는 옆 패널 추가
+- 세션마다 출력 폴더를 따로 쓰는 AgentCore Runtime(V2)의 tool runner 이미지 추가
+- 서명한 세션 쿠키를 쓰는 Cognito 로그인 추가: 가입은 비활성화하고 사용자는 `scripts/create-user.sh`로 생성
+- 앱의 틀만 캐시하는 service worker와 선택형 알림을 갖춘 PWA 설치 추가
+- CloudFront, VPC origin, 내부 ALB, EKS Pod 경로를 `scripts/deploy.sh`로 단계별 배포하는 기능과 읽기 전용 확인 스크립트, `scripts/cleanup.sh` 추가
+- 요청 거절 없이 origin 확인 값을 교체하는 기능 추가(`scripts/deploy.sh rotate-origin`)
+- AWS와 로그인 없이 웹 서버를 로컬에서 실행하는 샘플 모드 추가
+- API 참조, 온보딩 안내, 구현 계층별 참조 문서, README의 상세 아키텍처 그림 추가
+
+### Changed
+- 종료되는 Pod가 ALB에서 빠지는 20초 동안 요청을 계속 처리하도록 변경
+- `scripts/create-user.sh`가 이메일 형태의 사용자 이름을 받도록 변경
+- 사용자 풀의 암호 최소 길이를 12자에서 8자로 변경
+
+### Security
+- tool runner의 세션 연결 권한을 자기 세션으로 제한
+- pre-commit hook의 `scripts/check-identifiers.sh`로 환경 식별자가 든 커밋 차단
