@@ -33,8 +33,9 @@ iam-unique-id	(^|[^A-Z0-9])(AROA|AIDA|AKIA|ASIA|AGPA|ANPA)[A-Z0-9]{16,}
 EOF
 )
 
-# Documentation account IDs that are safe to commit.
-allow='111122223333|123456789012'
+# Documentation values that are safe to commit: the example account IDs, and the example access
+# key ID that the fixtures of the secret-scan hook tests hold (tests/fixtures/, tests/hooks/).
+allow='111122223333|123456789012|AKIAIOSFODNN7EXAMPLE'
 
 # Files that are not searched. Font files are named here because their tables look like
 # digit runs once NUL bytes are dropped; a text file beside them is still read.

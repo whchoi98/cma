@@ -1,0 +1,21 @@
+# Matches what the code already uses: LF, a final newline, spaces, two per level.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = true
+
+[*.py]
+indent_size = 4
+
+# The Claude Code harness files come from templates that indent with four spaces.
+[{.claude/hooks/*.sh,tests/**.sh,scripts/setup.sh,scripts/install-hooks.sh}]
+indent_size = 4
+
+# Two trailing spaces are a line break in Markdown.
+[*.md]
+trim_trailing_whitespace = false

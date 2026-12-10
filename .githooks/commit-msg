@@ -1,0 +1,11 @@
+#!/bin/sh
+# project-init:commit-msg -- scripts/install-hooks.sh replaces this file while this line is here;
+# delete the line to keep your own edits.
+# Remove Co-Authored-By trailer lines from the commit message, so AI assistants are not listed as
+# contributors in the git history. Covers Co-Authored-By, Co-authored-by, and co-authored-by.
+# POSIX sh, sed, and rm only: git cannot run a #!/bin/bash hook where /bin/bash is missing (NixOS,
+# minimal containers), and `sed -i.bak` (suffix attached) works with GNU and BSD/macOS sed alike,
+# while a bare `sed -i` fails on macOS. A commit-msg hook that fails aborts every commit. Git's
+# default cleanup then drops the trailing blank lines the removal can leave.
+sed -i.bak '/^[Cc]o-[Aa]uthored-[Bb]y:/d' "$1" && rm -f "$1.bak"
+exit 0
