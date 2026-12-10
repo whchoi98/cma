@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Fails when a file about to be committed holds an environment identifier
+# (account ID, ARN with an account, CloudFront address, VPC resource ID, ...).
+#
+#   scripts/check-identifiers.sh --staged   files in the index (used by the pre-commit hook)
+#   scripts/check-identifiers.sh --all      every tracked file
+#
+# Prints "file:line: pattern-name" for each hit and exits 1; exits 0 when clean.
+set -u
+
+mode=${1:---staged}
+case "$mode" in
+  --staged|--all) ;;
+  *) echo "usage: $0 [--staged|--all]" >&2; exit 2 ;;
+esac
+
+# name<TAB>extended regex
+patterns=$(cat <<'EOF'
+account-id	(^|[^0-9])[0-9]{12}([^0-9]|$)
+arn-with-account	arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:[0-9]{12}:
+cloudfront-domain	(^|[^a-z0-9])[a-z0-9]{13,14}\.cloudfront\.net
+security-group-id	(^|[^A-Za-z0-9])sg-[0-9a-f]{8,17}([^0-9a-f]|$)
+subnet-id	(^|[^A-Za-z0-9])subnet-[0-9a-f]{8,17}([^0-9a-f]|$)
+vpc-id	(^|[^A-Za-z0-9])vpc-[0-9a-f]{8,17}([^0-9a-f]|$)
+prefix-list-id	(^|[^A-Za-z0-9])pl-[0-9a-f]{8,17}([^0-9a-f]|$)
+internal-alb-name	internal-[a-z0-9-]+\.[a-z0-9-]+\.elb\.amazonaws\.com
+cma-agent-or-session-id	(agent|sesn)_01[A-Za-z0-9]{18,}
+cognito-pool-id	[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]{9}([^A-Za-z0-9]|$)
+cognito-domain	[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com
+agentcore-runtime-id	(cma_desk_runner|seoul_opendata_mcp|seoul_workshop_mcp)-[A-Za-z0-9]{10}([^A-Za-z0-9]|$)
+agentcore-gateway-url	[a-z0-9-]+\.gateway\.bedrock-agentcore\.[a-z0-9-]+\.amazonaws\.com
+EOF
+)
+
+# Documentation account IDs that are safe to commit.
+allow='111122223333|123456789012'
+
+skip() {
+  case "$1" in
+    package-lock.json|*/package-lock.json) return 0 ;;
+    web/ui/fonts/*) return 0 ;;
+    web/ui/icons/*.png) return 0 ;;
+  esac
+  return 1
+}
+
+if [ "$mode" = "--staged" ]; then
+  files=$(git diff --cached --name-only --diff-filter=ACMR)
+else
+  files=$(git ls-files)
+fi
+
+hits=0
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  skip "$file" && continue
+  if [ "$mode" = "--staged" ]; then
+    content=$(git show ":$file" 2>/dev/null | sed -E "s/($allow)/EXAMPLE-ACCOUNT/g")
+  else
+    [ -f "$file" ] || continue
+    content=$(sed -E "s/($allow)/EXAMPLE-ACCOUNT/g" "$file")
+  fi
+  while IFS=$'\t' read -r name regex; do
+    [ -n "$name" ] || continue
+    found=$(printf '%s\n' "$content" | grep -n -I -E -e "$regex" | cut -d: -f1)
+    for line in $found; do
+      echo "$file:$line: $name"
+      hits=$((hits + 1))
+    done
+  done <<< "$patterns"
+done <<< "$files"
+
+if [ "$hits" -gt 0 ]; then
+  echo "check-identifiers: $hits hit(s). Move real values to infra/env.local.sh." >&2
+  exit 1
+fi
+exit 0

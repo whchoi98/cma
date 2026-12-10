@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Blocks a commit that holds an environment identifier.
+exec "$(git rev-parse --show-toplevel)/scripts/check-identifiers.sh" --staged
