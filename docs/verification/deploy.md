@@ -128,7 +128,7 @@ Result: all checks passed.
 
 ## 사용자 화면에서 한 확인
 
-`scripts/verify-live.mjs`의 출력이다. 프로세스 메모리에만 있는 임의 암호로 임시 사용자 둘(`cma-desk-e2e-<임의 6자>`)을 만들어 CloudFront 주소에서 Cognito 로그인 화면으로 로그인했고, 끝난 뒤 그 사용자와 세션을 지웠다. 주소, Cognito 도메인, 사용자 풀 ID는 출력에서 가린다.
+`scripts/verify-live.mjs`의 출력이다. 프로세스 메모리에만 있는 임의 암호로 임시 사용자 둘(`cma-desk-e2e-<임의 6자>`)을 만들어 CloudFront 주소에서 Cognito 로그인 화면으로 로그인했고 끝난 뒤 그 사용자와 세션을 지웠다. 주소, Cognito 도메인, 사용자 풀 ID는 출력에서 가린다.
 
 ```text
 # cma-desk live
@@ -174,7 +174,7 @@ Result: all checks passed.
 
 ## 배포 후 확인(사용자 화면 확인 뒤)
 
-`scripts/verify-web.sh`를 다시 실행했다(12:49:44). Pod 2개는 2개 영역의 private subnet 노드에서 실행 중이고, 그 subnet의 라우팅 테이블에는 인터넷 게이트웨이로 가는 기본 경로가 없다. 아홉 항목이 모두 통과했다.
+`scripts/verify-web.sh`를 다시 실행했다(12:49:44). Pod 2개는 2개 영역의 private subnet 노드에서 실행 중이고 그 subnet의 라우팅 테이블에는 인터넷 게이트웨이로 가는 기본 경로가 없다. 아홉 항목이 모두 통과했다.
 
 ```text
 # cma-desk web
@@ -203,37 +203,37 @@ Result: all checks passed.
 | 처음 구성(대기 없음, 유예 30초) | 1,313 | 6 (502 2건, 응답 없음 4건) | Pod를 종료한 순간(12:53:26, 12:53:45)에 502, 그 5초에서 6초 뒤에 응답 없음 |
 | 종료 전 대기 20초와 readiness gate | 1,406 | 0 | 없음 (Pod 종료 12:58:16, 12:58:59) |
 
-처음 구성에서는 Pod가 종료 신호를 받자마자 서버를 닫았고, ALB는 대상을 등록 해제하기 전까지 그 주소로 요청을 계속 보냈다. 응답 없는 요청은 `curl`의 대기 시간 5초를 채운 것이다.
+처음 구성에서는 Pod가 종료 신호를 받자마자 서버를 닫았고 ALB는 대상을 등록 해제하기 전까지 그 주소로 요청을 계속 보냈다. 응답 없는 요청은 `curl`의 대기 시간 5초를 채운 것이다.
 
 고친 내용은 두 가지다(`infra/k8s/web.yaml`).
 
 - 컨테이너에 `preStop`의 `sleep` 20초를 두고 `terminationGracePeriodSeconds`를 45초로 늘렸다. 종료할 Pod는 ALB가 대상을 등록 해제하는 동안 요청을 계속 처리한다.
-- 네임스페이스에 `elbv2.k8s.aws/pod-readiness-gate-inject: enabled` 레이블을 붙였다. AWS Load Balancer Controller가 Pod에 readiness gate를 추가하고, 새 Pod는 ALB가 대상을 정상으로 판정한 뒤에 준비 상태가 된다. 롤아웃이 그 전에 이전 Pod를 종료하지 않는다.
+- 네임스페이스에 `elbv2.k8s.aws/pod-readiness-gate-inject: enabled` 레이블을 붙였다. AWS Load Balancer Controller가 Pod에 readiness gate를 추가하고 새 Pod는 ALB가 대상을 정상으로 판정한 뒤에 준비 상태가 된다. 롤아웃이 그 전에 이전 Pod를 종료하지 않는다.
 
 `scripts/verify-web.sh`에 이 두 가지를 확인하는 항목을 추가했다. 고치기 전에는 실패했고(`of 2 Pods, 0 wait 15 seconds or more before they stop and 0 have a readiness gate the ALB has passed`) 배포 뒤에는 통과했다(12:56:58, 열 항목 모두 통과). 롤아웃은 Pod 두 개에 110초쯤 걸린다.
 
-교체되는 Pod에 열려 있던 스트림은 대기 시간이 끝나면 끊긴다. 화면이 다시 연결하고 빠진 이벤트를 목록으로 채운다. 다시 연결하는 동작은 화면 로직의 단위 테스트(`web/tests/connection.test.js`)로 확인했고, 배포된 환경에서 Pod 교체와 함께 확인하지는 않았다.
+교체되는 Pod에 열려 있던 스트림은 대기 시간이 끝나면 끊긴다. 화면이 다시 연결하고 빠진 이벤트를 목록으로 채운다. 다시 연결하는 동작은 화면 로직의 단위 테스트(`web/tests/connection.test.js`)로 확인했고 배포된 환경에서 Pod 교체와 함께 확인하지는 않았다.
 
 ## origin 확인 값 교체
 
 CloudFront가 보내는 `X-Origin-Verify` 값을 서비스 중에 교체하는 절차를 만들고 실행해 확인했다.
 
-처음 구성으로는 교체할 수 없었다. edge 스택은 비밀을 dynamic reference로 읽는데, CloudFormation은 reference의 문자열이 같으면 비밀 값이 바뀌어도 자원을 갱신하지 않는다(CloudFormation 사용 설명서의 dynamic reference 항목). ALB 규칙과 CloudFront의 값을 같은 순간에 바꿀 방법도 없어서, 한쪽만 바뀐 동안에는 모든 요청이 403이 된다.
+처음 구성으로는 교체할 수 없었다. edge 스택은 비밀을 dynamic reference로 읽는데, CloudFormation은 reference의 문자열이 같으면 비밀 값이 바뀌어도 자원을 갱신하지 않는다(CloudFormation 사용 설명서의 dynamic reference 항목). ALB 규칙과 CloudFront의 값을 같은 순간에 바꿀 방법도 없어서 한쪽만 바뀐 동안에는 모든 요청이 403이 된다.
 
 고친 내용은 세 가지다.
 
-- `infra/edge.yaml`이 비밀의 버전 ID(`OriginVerifyVersion`)를 받아 reference에 넣는다. 값이 바뀌면 버전 ID가 바뀌고, 그 변경이 CloudFront 배포를 갱신하게 한다.
-- `scripts/deploy.sh web`은 edge 스택이 보내는 버전이 비밀의 현재 버전과 다르면 ALB 규칙에 두 값을 모두 넣는다. 같으면 현재 값만 넣는다.
+- `infra/edge.yaml`이 비밀의 버전 ID(`OriginVerifyVersion`)를 받아 reference에 지정한다. 값이 바뀌면 버전 ID가 바뀌고 그 변경이 CloudFront 배포를 갱신하게 한다.
+- `scripts/deploy.sh web`은 edge 스택이 보내는 버전이 비밀의 현재 버전과 다르면 ALB 규칙에 두 값을 모두 설정한다. 같으면 현재 값만 설정한다.
 - `scripts/deploy.sh rotate-origin`이 새 값 저장, `web`, `edge`, `web`을 순서대로 실행한다. 새 값은 출력하지 않는다.
 
 실행 기록이다. CloudFront 주소의 `/healthz`를 초당 5회쯤 요청하면서 실행했다.
 
 | 시각 | 단계 | 결과 |
 | --- | --- | --- |
-| 13:00:43 | `deploy.sh edge` (버전 ID를 넣는 갱신, 값은 그대로) | 99초, `UPDATE_COMPLETE` |
+| 13:00:43 | `deploy.sh edge` (버전 ID를 지정하는 갱신, 값은 그대로) | 99초, `UPDATE_COMPLETE` |
 | 13:02:24 | `deploy.sh rotate-origin` | 105초. 새 값 저장, ALB가 두 값을 받음, CloudFront가 새 값을 보냄, ALB가 새 값만 받음 |
 | 13:04:09 | `verify-web.sh`, `verify-edge.sh` | 모든 항목 통과 |
 
-13:00:44부터 13:05:26까지 보낸 요청 1,575건이 모두 200이었다. 끝난 뒤 비밀에는 `AWSCURRENT`와 `AWSPREVIOUS` 버전이 있고, edge 스택의 버전 ID는 현재 버전과 같고, ALB 규칙이 받는 값은 하나다. `scripts/verify-web.sh`는 규칙이 받는 값의 수를 세고(값은 읽지 않는다) 둘이면 교체가 끝나지 않은 것으로 보고 실패한다.
+13:00:44부터 13:05:26까지 보낸 요청 1,575건이 모두 200이었다. 끝난 뒤 비밀에는 `AWSCURRENT`와 `AWSPREVIOUS` 버전이 있고 edge 스택의 버전 ID는 현재 버전과 같고, ALB 규칙이 받는 값은 하나다. `scripts/verify-web.sh`는 규칙이 받는 값의 수를 세고(값은 읽지 않는다) 둘이면 교체가 끝나지 않은 것으로 보고 실패한다.
 
 확인하지 않은 것: 이전 값을 붙인 요청이 교체 뒤에 거절되는지는 직접 보내 확인하지 못했다. ALB의 보안 그룹이 CloudFront VPC origin 밖의 요청을 받지 않기 때문이다. 규칙에 값이 하나만 남은 것으로 갈음했다.

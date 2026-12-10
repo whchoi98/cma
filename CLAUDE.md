@@ -1,6 +1,6 @@
 # CMA Desk
 
-Claude Managed Agents for Amazon Bedrock(CMA) 에이전트를 Seoul MCP, AgentCore Web Search, Skills와 연결하고 Claude Code 터미널처럼 보이는 웹 화면으로 제공하는 데모 앱이다. 설계는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`, 구현 계획은 `docs/superpowers/plans/2026-12-10-cma-desk.md`에 있다.
+Claude Managed Agents for Amazon Bedrock(CMA) 에이전트를 Seoul MCP, AgentCore Web Search, Skills와 연결하고 Claude Code 터미널처럼 보이는 웹 화면으로 제공하는 데모 앱이다. 구성은 `docs/architecture.md`, 운영 절차는 `docs/runbook.md`, 배포하며 확인한 기록은 `docs/verification/`, 설계는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`, 구현 계획은 `docs/superpowers/plans/2026-12-10-cma-desk.md`에 있다.
 
 ## 지켜야 할 것
 
@@ -26,4 +26,18 @@ Claude Managed Agents for Amazon Bedrock(CMA) 에이전트를 Seoul MCP, AgentCo
 git config core.hooksPath .githooks          # 저장소를 새로 받았을 때 한 번
 scripts/check-identifiers.sh --all           # 추적 중인 모든 파일의 식별자 점검
 bash scripts/tests/check-identifiers.test.sh # 점검 스크립트의 테스트
+cd web && npm test                           # 웹 서버와 화면 로직의 테스트
+cd web && CMA_UI_PLAYWRIGHT=<playwright-core 폴더> npm run test:browser  # 브라우저 테스트
+bash skills/tests/test_scripts.sh            # Skill 스크립트의 테스트
+scripts/deploy.sh status                     # 스택 셋의 상태
+scripts/deploy.sh <단계> --dry-run           # 변경 세트만 보고 지운다
+scripts/verify-web.sh && scripts/verify-edge.sh   # 배포된 경로의 읽기 전용 확인
+scripts/cleanup.sh all                       # 지울 대상만 출력한다. --yes는 사용자의 말이 있을 때만 쓴다
 ```
+
+## 배포할 때
+
+- `scripts/deploy.sh web`은 `web/`의 변경을 커밋한 뒤에 실행한다. 이미지 태그가 `web/`을 마지막으로 바꾼 커밋의 해시다.
+- 웹 서버는 로컬에서 `cd web && npm run build && DATA_MODE=sample AUTH_MODE=dev HOST=127.0.0.1 node index.js`로 실행하면 AWS와 로그인 없이 샘플 이벤트로 동작한다. 화면 작업과 브라우저 테스트는 이 모드를 쓴다. `AUTH_MODE=dev`는 `HOST=127.0.0.1`일 때만 허용된다.
+- `icn-eks-01`의 Karpenter는 Pod를 언제든 교체한다. Pod의 종료 전 대기(preStop)와 readiness gate를 빼지 않는다.
+- origin 확인 값은 `scripts/deploy.sh rotate-origin`으로만 교체한다. 비밀 값을 직접 바꾸면 CloudFront와 ALB의 값이 달라져 모든 요청이 403이 된다.

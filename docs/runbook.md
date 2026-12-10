@@ -1,0 +1,159 @@
+# 운영 절차
+
+CMA Desk를 배포하고 운영하고 정리하는 절차다. 명령은 모두 저장소 최상위 폴더에서 실행한다. 구성은 `docs/architecture.md`, 배포할 때 확인한 기록은 `docs/verification/`에 있다.
+
+## 준비물
+
+- AWS CLI 2, `kubectl`(`icn-eks-01`에 접근하는 context), Docker(buildx), Node.js 24 이상, `jq`, `envsubst`
+- 서울(`ap-northeast-2`)과 도쿄(`ap-northeast-1`)에 스택을 만들 수 있는 자격 증명
+- `cd web && npm ci`(배포 스크립트의 Node.js 프로그램이 `web/`의 SDK를 쓴다)
+- 화면 확인용 `playwright-core` 폴더(`scripts/verify-live.mjs`와 브라우저 테스트가 `CMA_UI_PLAYWRIGHT`로 받는다)
+
+저장소를 새로 받았으면 `git config core.hooksPath .githooks`를 한 번 실행한다. 커밋할 때마다 환경 식별자 점검(`scripts/check-identifiers.sh`)이 실행된다.
+
+## 처음 배포하는 순서
+
+단계마다 `--dry-run`을 붙이면 변경 세트만 만들어 보여 주고 지운다. 스택은 실패해도 지우지 않는다(`--disable-rollback`). 템플릿을 고친 뒤 같은 명령을 다시 실행한다.
+
+```bash
+scripts/preflight.sh                                  # 읽기 전용 점검
+scripts/preflight.sh --emit-env > infra/env.local.sh  # 실제 ID를 gitignore된 파일에 기록
+scripts/deploy.sh core          # 1. 서울: 저장소, 버킷, 테이블, 역할, 서울 게이트웨이, Cognito, 비밀, ALB 보안 그룹
+scripts/deploy.sh web-search    # 2. 도쿄: 웹 검색 게이트웨이
+scripts/deploy.sh runner        # 3. tool runner 이미지와 AgentCore Runtime(V2)
+scripts/deploy.sh skills        # 4. skills/를 S3에 올림
+scripts/deploy.sh agent         # 5. CMA 에이전트, ID를 SSM에 기록
+scripts/verify-core.sh && node scripts/smoke.mjs
+scripts/deploy.sh web           # 6. 웹 이미지, 네임스페이스, 내부 ALB
+scripts/verify-web.sh
+scripts/deploy.sh edge          # 7. VPC origin과 CloudFront 배포
+scripts/deploy.sh callback      # 8. CloudFront 주소를 Cognito와 웹 서버에 반영
+scripts/verify-edge.sh
+CMA_UI_PLAYWRIGHT=<playwright-core 폴더> node scripts/verify-live.mjs
+```
+
+- `runner`는 AWS의 tool runner 번들을 `runner/.bundle/`에 내려받아 이미지를 만든다. 번들은 AWS Intellectual Property License로 제공되므로 커밋하지 않는다. V2 런타임이 `READY`가 될 때까지 몇 분 걸린다.
+- `web`은 `web/`에 커밋하지 않은 변경이 있으면 거절한다. 이미지 태그가 `web/`을 마지막으로 바꾼 커밋의 해시이기 때문이다. 같은 태그가 저장소에 있으면 다시 만들지 않는다.
+- `edge`는 6분쯤 걸린다(VPC origin 2분 35초, 스택 전체 6분으로 측정했다).
+- `preflight.sh`는 내부 ALB에 가용 영역마다 private subnet 하나씩을 준다. Karpenter가 어느 영역에 노드를 만들어도 ALB가 그 Pod에 요청을 보낼 수 있어야 하기 때문이다.
+- 배포 뒤에는 `scripts/preflight.sh --allow-existing`으로 점검한다. 옵션 없이 실행하면 `cma-desk` 이름의 자원이 이미 있다는 항목이 실패한다.
+
+현재 상태는 `scripts/deploy.sh status`로 본다. 스택 셋의 이름과 리전, 상태를 출력한다.
+
+## 사용자 추가
+
+가입은 꺼져 있다. 사용자는 운영자가 만든다. 터미널에서 직접 실행하고 암호를 두 번 입력한다.
+
+```bash
+scripts/create-user.sh <사용자 이름>
+```
+
+암호는 12자 이상이고 대문자, 소문자, 숫자가 있어야 한다. 스크립트는 암호를 화면에 표시하지 않고 AWS CLI의 표준 입력으로만 전달한다. 터미널이 아닌 곳(파이프, Claude Code의 `!` 명령)에서는 실행을 거절한다. 이미 있는 사용자 이름을 주면 암호만 새로 설정한다.
+
+사용자를 지울 때는 사용자 풀 ID를 스택 출력에서 읽어 쓴다.
+
+```bash
+. scripts/deploy.sh && load_env
+aws cognito-idp admin-delete-user --region "$AWS_REGION" \
+  --user-pool-id "$(stack_output "$CORE_STACK" UserPoolId)" --username <사용자 이름>
+```
+
+세션은 사용자의 `sub`에 연결된다. 지운 사용자의 세션은 CMA와 DynamoDB에 남고 같은 이름으로 다시 만든 사용자에게는 보이지 않는다. 사용자를 지우기 전에 그 사용자가 화면에서 자기 세션을 지우게 한다. 남은 세션은 `scripts/cleanup.sh sessions --yes`로 지우는데, 이 명령은 모든 사용자의 세션을 지운다.
+
+## Skill 추가
+
+1. `skills/<이름>/SKILL.md`를 만든다. 첫머리의 `name`과 `description`이 에이전트가 Skill을 고르는 기준이다. 스크립트는 같은 폴더에 둔다.
+2. `bash skills/tests/test_scripts.sh`로 스크립트를 확인한다.
+3. `scripts/deploy.sh skills`로 S3 `skills/`에 올린다. `--dry-run`을 붙이면 올리거나 지울 파일만 보여 준다. 저장소에 없는 파일은 S3에서도 지운다(`--delete`).
+
+새 Skill은 그 뒤에 만든 세션부터 보인다. 화면의 Skills 목록은 S3의 폴더 목록을 읽으므로 따로 배포할 것은 없다. Skill이 쓰는 Python 패키지나 글꼴이 tool runner 이미지에 없으면 `runner/Dockerfile`에 추가하고 `scripts/deploy.sh runner`를 실행한다.
+
+## 에이전트 정의 변경
+
+시스템 프롬프트는 `agent/system-prompt.md`, 도구와 MCP 서버와 Skills 폴더는 `agent/definition.mjs`에 있다. 모델과 권한 모드의 표는 `web/modes.js`에 있고 웹 서버와 에이전트 정의가 함께 읽는다.
+
+```bash
+cd web && npm test && cd ..     # 정의의 테스트가 여기에 있다
+scripts/deploy.sh agent         # 같은 에이전트를 갱신한다(ID는 그대로, version이 올라간다)
+node scripts/smoke.mjs
+```
+
+- 갱신한 정의는 새로 만드는 세션에 적용된다. 열려 있던 세션에 적용되는지는 확인하지 않았다.
+- 에이전트의 실행 역할은 만들 때만 정해진다. 역할을 바꾸려면 에이전트를 archive하고 새로 만들어야 한다. 그러면 ID가 바뀌므로 `kubectl -n cma-desk rollout restart deployment/cma-desk-web`으로 웹 서버를 다시 시작한다. 웹 서버는 시작할 때 SSM에서 ID를 읽는다.
+- `web/modes.js`를 바꿨으면 웹 서버도 배포한다(`scripts/deploy.sh web`).
+
+## 웹 서버 변경과 배포
+
+```bash
+cd web && npm test && CMA_UI_PLAYWRIGHT=<playwright-core 폴더> npm run test:browser && cd ..
+git commit ...                  # web/의 변경을 커밋해야 배포된다
+scripts/deploy.sh web
+scripts/verify-web.sh && scripts/verify-edge.sh
+```
+
+Pod는 하나씩 교체된다. 새 Pod는 ALB가 대상을 정상으로 판정한 뒤에 준비 상태가 되고(readiness gate), 교체되는 Pod는 20초 동안 요청을 계속 처리한 뒤 종료한다(preStop). 교체 중에 열려 있던 스트림은 끊기고 화면이 다시 연결한다. 측정값은 `docs/verification/deploy.md`의 "Pod 교체와 요청"에 있다.
+
+열려 있는 앱은 새 service worker를 받아 "새 버전" 안내를 보여 준다.
+
+## origin 확인 값 교체
+
+CloudFront가 `X-Origin-Verify` 헤더로 보내고 ALB가 확인하는 값이다. Secrets Manager의 `cma-desk/origin-verify`에 있다. 값이 노출됐다고 볼 때 교체한다.
+
+```bash
+scripts/deploy.sh rotate-origin
+```
+
+이 명령은 네 단계를 순서대로 실행한다.
+
+1. 새 임의 값을 비밀의 현재 값으로 저장한다. 값은 출력하지 않는다.
+2. `web`: ALB가 새 값과 CloudFront가 지금 보내는 값을 모두 받는다.
+3. `edge`: CloudFront가 새 값을 보낸다. 스택 갱신은 모든 엣지에 배포가 끝날 때까지 기다린다.
+4. `web`: ALB가 새 값만 받는다.
+
+두 값을 함께 받는 구간이 있어서 교체 중에도 요청이 거절되지 않는다.
+
+2단계나 3단계에서 실패하면 같은 명령을 다시 실행한다. CloudFront가 아직 이전 값을 보내는 상태이면 새 값을 또 만들지 않고 남은 단계를 이어서 실행한다. 4단계에서 실패했으면 `scripts/deploy.sh web`만 다시 실행한다. 끝난 뒤 `scripts/verify-web.sh`와 `scripts/verify-edge.sh`로 확인한다.
+
+쿠키 서명 키(`cma-desk/cookie-key`)는 웹 서버가 시작할 때 읽는다. 값을 바꾸고 웹 서버를 다시 시작하면 모든 사용자가 다시 로그인해야 한다.
+
+## 문제 해결
+
+먼저 볼 것은 세 가지다.
+
+```bash
+scripts/deploy.sh status
+scripts/verify-web.sh && scripts/verify-edge.sh
+kubectl -n cma-desk logs deployment/cma-desk-web -c web --since=10m
+```
+
+웹 서버의 로그는 한 줄에 JSON 하나다. 요청마다 경로와 응답 코드가 있고 대화 내용은 없다. 클러스터의 자동 계측이 출력하는 줄이 섞여 있으므로 `{`로 시작하는 줄만 읽는다.
+
+| 증상 | 볼 것 | 조치 |
+| --- | --- | --- |
+| 모든 요청이 403 | ALB 규칙의 헤더 값과 CloudFront가 보내는 값이 다르다. `scripts/verify-edge.sh`의 `/healthz` 항목이 실패한다. | `scripts/deploy.sh web`으로 규칙을 비밀의 현재 값에 맞춘다. 교체 중이었다면 `scripts/deploy.sh rotate-origin`을 다시 실행한다. |
+| 로그인 뒤 오류 화면 | Cognito의 callback 주소와 웹 서버의 `PUBLIC_BASE_URL`이 CloudFront 주소와 다르다. | `scripts/deploy.sh callback` |
+| 스트림이 끊긴다 | 화면이 스스로 다시 연결하고 빠진 이벤트를 목록으로 채운다. 반복되면 Pod가 교체되고 있는지(`kubectl -n cma-desk get events`) 본다. 서버는 10초마다 주석 줄을 보내고 CloudFront의 origin 응답 대기는 60초, ALB의 유휴 시간은 120초다. | Pod 교체(롤아웃, Karpenter의 노드 통합)면 조치할 것이 없다. `/healthz`가 실패하면 `scripts/verify-web.sh`의 실패 항목을 따른다. |
+| 권한 확인 상자가 나오지 않고 멈춘다 | 세션이 답을 기다리는 상태(`requires_action`)다. | 화면을 새로 고친다. 지난 이벤트에서 기다리는 질문을 다시 보여 준다. 답할 수 없으면 Esc로 중단하고 다시 요청한다. |
+| 권한 모드가 바뀌지 않는다 | 세션이 실행 중이면 CMA가 갱신을 거절한다. | 턴이 끝난 뒤에 바꾸거나 Esc로 중단한다. |
+| 새 세션의 첫 도구 호출이 느리다 | 컨테이너가 시작하는 시간이다. 첫 도구 호출까지 11초, pandas와 matplotlib을 처음 읽는 `bash`가 31초였다. 같은 세션의 다음 `bash`는 0.7초다. | 정상이다. 15분 넘게 쉰 세션도 컨테이너가 새로 만들어져 같은 시간이 걸린다. |
+| 쉬었던 세션에서 파일이 없다 | 유휴 900초 뒤에는 컨테이너가 새것이다. `/mnt/workspace`의 파일은 없어진다. | 남길 파일은 `/mnt/outputs`에 쓰게 한다. Files 영역에 보이는 파일은 S3에 있다. |
+| 메시지를 보내면 `The sandbox could not be started` | 세션이 런타임을 시작하지 못했다. | 런타임 상태를 본다: `aws bedrock-agentcore-control get-agent-runtime --region ap-northeast-2 --agent-runtime-id <ID> --query status`. 환경 변수 필드는 조회하지 않는다. `READY`가 아니면 `scripts/deploy.sh runner`를 다시 실행한다. |
+| Seoul MCP 도구가 오류를 낸다 | 기존 런타임 `seoul_opendata_mcp`의 상태다. 이 프로젝트가 관리하지 않는다. | 그 런타임의 담당 세션에 알린다. 이 저장소에서는 변경하지 않는다. |
+| Pod가 시작하지 못한다 | `kubectl -n cma-desk describe pod`. 웹 서버는 시작할 때 SSM 파라미터와 쿠키 키를 읽는다. | Pod Identity 연결(`cma-desk-core`)과 `/cma-desk/agent-id`가 있는지 확인한다. |
+
+## 정리
+
+지운 것은 되돌릴 수 없다. 데모의 소유자가 정한 때에만 `--yes`로 실행한다.
+
+```bash
+scripts/cleanup.sh all          # 지울 대상과 수만 출력한다. 아무것도 바꾸지 않는다.
+scripts/cleanup.sh all --yes    # 실제로 지운다.
+```
+
+`all`은 세션, 에이전트, edge, web, core, 도쿄 스택 순서로 지운다. 단계 하나만 실행할 수도 있다(`sessions`, `agent`, `edge`, `web`, `runner-images`, `core`, `web-search`). 스크립트는 이름이 `cma-desk`로 시작하거나 태그가 `Project=cma-desk`인 자원만 다루고 지우기 전에 그 조건을 확인한다. 앞 단계가 남아 있으면 뒤 단계를 거절한다.
+
+- 에이전트는 지울 수 없어서 archive한다.
+- `edge`는 CloudFront 배포와 VPC origin이 없어질 때까지 기다린다.
+- `runner-images`는 런타임이 쓰지 않는 이미지만 지우고 `all`에 들어 있지 않다.
+- 스크립트가 지우지 않는 것: AgentCore Runtime의 CloudWatch 로그 그룹(`/aws/bedrock-agentcore/runtimes/cma_desk_runner-<ID>-DEFAULT`, 이름이 `cma-desk`로 시작하지 않고 보존 기간이 없다)과 `infra/env.local.sh`. 필요하면 직접 지운다.
+- 공유 자원(`icn-eks-01`, `seoul_opendata_mcp`, VPC)은 대상이 아니다.
