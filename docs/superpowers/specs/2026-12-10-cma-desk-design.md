@@ -19,6 +19,7 @@ Claude Managed Agents for Amazon Bedrock(2026-12-01 공지, preview. 이하 CMA)
 - 에이전트를 Seoul MCP에 연결하고 Skills를 쓸 수 있게 합니다.
 - 웹 검색은 Amazon Bedrock AgentCore Web Search를 연결합니다.
 - 모델은 서울 리전의 global 추론 프로파일로 Opus 5.5, Sonnet 5.5, Haiku 5.5를 사용하고 화면에서 선택합니다.
+- PWA로 설치해 앱처럼 사용합니다(승인 뒤 2026-12-10에 추가된 조건).
 
 화면 조건 세 가지는 다음과 같이 읽었습니다(작성자의 해석). 앱의 틀(세션 목록, 대화, 보조 창)은 Claude Code 앱의 배치를 따르고, 대화 영역은 Claude Code 터미널의 표시와 조작을 그대로 옮깁니다. Claude Code를 써 본 사람이 설명 없이 쓸 수 있는 것이 기준입니다. 용도는 시연과 블로그용 참조 구현으로 보았습니다(작성자의 해석).
 
@@ -34,6 +35,7 @@ Claude Managed Agents for Amazon Bedrock(2026-12-01 공지, preview. 이하 CMA)
 6. 외부 접속은 CloudFront, VPC origin, 내부 ALB, Pod 경로만 사용하고 Pod는 private subnet에 배치합니다.
 7. 로그인한 사용자만 사용하고, 사용자는 자기 세션만 봅니다.
 8. 모든 자원을 코드로 만들고 정리 스크립트 하나로 삭제합니다.
+9. 화면을 PWA로 설치해 앱처럼 씁니다. 데스크톱과 휴대폰에서 주소 표시줄 없는 독립 창으로 열리고 자체 아이콘을 가집니다.
 
 ### 2.2 이번 범위에서 제외하는 것
 
@@ -41,6 +43,7 @@ Claude Managed Agents for Amazon Bedrock(2026-12-01 공지, preview. 이하 CMA)
 - 웹 페이지 전체를 가져오는 도구(Claude Code의 WebFetch에 해당). 이 preview에 없고 AgentCore Web Search는 검색 결과의 발췌문을 줍니다.
 - Claude Code 기능 중 CMA에 대응하는 것이 없는 것: `!` 셸 모드, `@` 파일 지정, plan 모드, 할 일 목록, 하위 에이전트, hooks, 되돌리기.
 - 파일 올리기(첨부), 이미지 입력.
+- 서버가 보내는 푸시 알림(Web Push)과 오프라인에서의 대화 보기. 오프라인에서는 앱의 틀과 안내만 보입니다.
 - 여러 에이전트(coordinator), memory store, 예약 실행.
 - 사용자 지정 도메인. 처음에는 CloudFront 기본 주소를 사용합니다.
 - 동작 구조를 단계별로 보여 주는 화면. 5단계 뒤의 후보로 둡니다.
@@ -234,6 +237,16 @@ A를 선택한 이유는 요청 조건(AgentCore Runtime V2, 화면의 모델 �
 | `span.model_request_end` | token 합계 |
 | 모르는 이벤트 유형 | 무시합니다. |
 
+### 6.5 앱처럼 쓰기 (PWA)
+
+- 설치: web app manifest(`display: standalone`, 시작 주소 `/`)와 service worker를 제공해 Chrome, Edge, Android에서 설치하고, iOS에서는 홈 화면에 추가합니다. 설치할 수 있을 때 `/help`와 세션 목록 아래에 설치 항목을 보여 줍니다.
+- 아이콘: 이 앱의 것을 씁니다(터미널 프롬프트 모양). 192px, 512px, maskable 512px, iOS용 180px PNG를 둡니다.
+- 독립 창: 주소 표시줄 없이 열리므로 새 세션, 세션 전환, 설정, 로그아웃을 모두 화면 안에서 합니다. 휴대폰에서는 세션 목록과 보조 창이 서랍으로 열리고, 화면 키보드가 올라와도 프롬프트 상자가 보이도록 합니다. 안전 영역(노치)을 피합니다.
+- service worker: 앱의 틀(HTML, JS, CSS, 글꼴, 아이콘)만 캐시합니다. `/api/*`와 `/auth/*`와 SSE는 가로채지 않고 대화 내용은 캐시에 저장하지 않습니다. 오프라인에서는 틀과 "오프라인" 안내만 보입니다.
+- 새 버전: 배포 뒤에 설치된 앱이 옛 화면에 머물지 않도록, 새 service worker가 준비되면 "새 버전" 안내와 다시 열기 항목을 보여 줍니다. `sw.js`와 manifest는 캐시하지 않게 응답합니다.
+- 알림: 앱이 뒤에 있을 때 권한 확인이 필요하거나 턴이 끝나면 알림을 보냅니다. 사용자가 켠 경우에만 동작하고(`/notifications`), 앱이 열려 있는 동안에만 옵니다. 권한 확인이 대기 중이면 앱 아이콘에 배지를 표시합니다.
+- 로그인: 독립 창에서도 Cognito 로그인 화면으로 이동했다가 돌아옵니다. 정적 파일(틀, manifest, service worker, 아이콘)은 로그인 없이 제공하고 `/api/*`만 로그인을 요구합니다.
+
 ## 7. 웹 서버
 
 Node.js 24(ESM) 서버와 React 19 화면을 esbuild로 묶어 컨테이너 이미지 하나로 만듭니다. bma-openai의 `web/` 구성을 따릅니다.
@@ -243,6 +256,7 @@ Node.js 24(ESM) 서버와 React 19 화면을 esbuild로 묶어 컨테이너 이�
 | 경로 | 동작 |
 | --- | --- |
 | `GET /healthz` | ALB 상태 확인. 로그인 없이 응답합니다. |
+| `GET /`, `/assets/*`, `/icons/*`, `/manifest.webmanifest`, `/sw.js` | 앱의 틀과 PWA 파일. 로그인 없이 응답합니다. `sw.js`와 manifest는 `Cache-Control: no-cache`입니다. |
 | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | Cognito 로그인(authorization code)과 세션 쿠키 발급, 삭제 |
 | `GET /api/me` | 로그인 사용자 |
 | `GET /api/config` | 모델 목록, 권한 모드, Skills 목록, MCP 서버와 도구 이름 |
@@ -267,7 +281,7 @@ Node.js 24(ESM) 서버와 React 19 화면을 esbuild로 묶어 컨테이너 이�
 - CMA 호출은 Anthropic TypeScript SDK를 씁니다. 자격 증명은 Pod Identity의 역할 세션입니다(15장 3번).
 - 오류 응답은 `{ "error": "<코드>" }` 형태의 고정된 코드로 돌려주고 AWS 오류 원문은 전달하지 않습니다.
 - 로그는 JSON 객체로 남기고 헤더, 메시지 본문, 도구 결과, 쿠키는 남기지 않습니다.
-- 보안 헤더(CSP `default-src 'self'` 기준)를 붙입니다.
+- 보안 헤더(CSP `default-src 'self'` 기준, `worker-src 'self'`와 `manifest-src 'self'` 포함)를 붙입니다.
 
 ## 8. 에이전트
 
@@ -501,6 +515,8 @@ docs/       설계, 계획, 아키텍처, 런북, 검증 기록
 | 기술 구성 | Node.js 24, React 19, esbuild, CloudFormation, Python 스크립트 | bma-openai와 aws-news의 구성입니다. |
 | 문서 언어 | 설계와 계획은 한국어, 코드 주석과 커밋 메시지는 영어 | 사용자의 다른 저장소와 같습니다. |
 | git | 승인 뒤 `git init`, 원격 없음, 커밋에 AI 표기 없음 | push는 요청이 있을 때만 합니다. |
+| PWA의 범위 | 설치, 독립 창, 틀 캐시, 새 버전 안내, 앱이 열려 있는 동안의 알림과 배지 | 요청은 "PWA도 고려, 앱처럼 사용"이었습니다. 서버 푸시와 오프라인 대화 보기는 제외했습니다(2.2). |
+| 로그인 유지 시간 | 12시간 (설정 값) | 앱처럼 쓰려면 길수록 편하지만 시연 환경의 계정이므로 하루 단위로 다시 로그인하게 했습니다. |
 | 사용량 제한 | 사용자별 하루 세션 수 상한(기본 30개), 모델과 권한 모드 제공 범위 설정 | CMA에 세션 예산 기능이 없습니다. 설계 검토에서 나온 질문을 반영했습니다. |
 | 배포 권한이 부족할 때 | 역할을 변경하지 않고 멈춘 뒤 알림 | 개발 서버 역할은 다른 프로젝트도 쓰는 공용 자원입니다. |
 | 운영 기간 | 정하지 않음. 정리는 사용자가 정한 때에 실행 | 만든 자원은 사용자의 말 없이 삭제하지 않습니다. |
