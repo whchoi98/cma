@@ -1,0 +1,290 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T09:01:24.711302Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893280891",
+    "processed_at": "2026-12-10T09:01:24.711302Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "bash로 `echo keep-me > /mnt/workspace/keep.txt; hostname; date -u +%T`를 실행해 주세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T09:01:24.779593Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T09:01:24.809340Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.tool_use",
+    "name": "bash",
+    "input": {
+      "command": "echo keep-me > /mnt/workspace/keep.txt; hostname; date -u +%T"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-10T09:01:25.926082Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 384,
+      "cache_read_input_tokens": 7723,
+      "input_tokens": 4,
+      "output_tokens": 77
+    },
+    "processed_at": "2026-12-10T09:01:25.926106Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "user.tool_result",
+    "content": [
+      {
+        "text": "localhost\n09:01:26",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_005",
+    "processed_at": "2026-12-10T09:01:26.152356Z"
+  },
+  {
+    "id": "sevt_008",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T09:01:26.213832Z"
+  },
+  {
+    "id": "sevt_009",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "실행했습니다. 결과는 다음과 같습니다.\n\n- `/mnt/workspace/keep.txt`에 `keep-me`를 저장했습니다.\n- 호스트명: `localhost`\n- 현재 UTC 시각: `09:01:26`",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T09:01:27.646608Z"
+  },
+  {
+    "id": "sevt_010",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_008",
+    "model_usage": {
+      "cache_creation_input_tokens": 93,
+      "cache_read_input_tokens": 8107,
+      "input_tokens": 2,
+      "output_tokens": 91
+    },
+    "processed_at": "2026-12-10T09:01:27.646614Z"
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893280891",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T09:01:27.672318Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T09:01:27.672319Z",
+    "usage": {
+      "active_seconds": 6.25363,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 597,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 23433,
+      "input_tokens": 10,
+      "list_cost": {
+        "amount": "1",
+        "currency": "USD"
+      },
+      "output_tokens": 502,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_013",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T09:01:27.672320Z",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_014",
+    "type": "session.status_running",
+    "processed_at": "2026-12-10T09:17:58.152407Z"
+  },
+  {
+    "id": "sevt_015",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1796893280891",
+    "processed_at": "2026-12-10T09:17:58.152407Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_016",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "bash로 `cat /mnt/workspace/keep.txt; ls -la /mnt/workspace; hostname; date -u +%T`를 실행해 주세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T09:17:58.286013Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_017",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T09:17:58.323023Z"
+  },
+  {
+    "id": "sevt_018",
+    "type": "agent.tool_use",
+    "name": "bash",
+    "input": {
+      "command": "cat /mnt/workspace/keep.txt; ls -la /mnt/workspace; hostname; date -u +%T"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-10T09:17:59.640613Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_019",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_017",
+    "model_usage": {
+      "cache_creation_input_tokens": 8349,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "output_tokens": 85
+    },
+    "processed_at": "2026-12-10T09:17:59.640634Z"
+  },
+  {
+    "id": "sevt_020",
+    "type": "user.tool_result",
+    "content": [
+      {
+        "text": "cat: /mnt/workspace/keep.txt: No such file or directory\ntotal 8\ndrwxr-xr-x. 2 nobody nogroup 4096 Dec 10 08:33 .\ndrwxr-xr-x. 1 root   root    4096 Dec 10 08:34 ..\nlocalhost\n09:18:00",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_018",
+    "processed_at": "2026-12-10T09:18:01.155318Z"
+  },
+  {
+    "id": "sevt_021",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-10T09:18:01.455971Z"
+  },
+  {
+    "id": "sevt_022",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "`keep.txt`가 없습니다. `cat`이 \"No such file or directory\" 오류를 냈고, `/mnt/workspace`는 비어 있습니다.\n\n앞서 `echo keep-me > /mnt/workspace/keep.txt`는 오류 없이 실행됐습니다. 그런데 이번에는 파일이 남아 있지 않습니다. 호스트명은 이전과 같은 `localhost`입니다. 두 호출 사이에 샌드박스가 초기화됐거나 파일 시스템이 유지되지 않는 것으로 보입니다. 정확한 원인은 이 출력만으로는 알 수 없습니다.\n\n현재 UTC 시각은 `09:18:00`입니다. 이전 호출은 `09:01:26`이었습니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-10T09:18:03.984403Z"
+  },
+  {
+    "id": "sevt_023",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_021",
+    "model_usage": {
+      "cache_creation_input_tokens": 199,
+      "cache_read_input_tokens": 8349,
+      "input_tokens": 2,
+      "output_tokens": 272
+    },
+    "processed_at": "2026-12-10T09:18:03.984409Z"
+  },
+  {
+    "id": "sevt_024",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1796893280891",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T09:18:04.010725Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_025",
+    "type": "session.usage",
+    "processed_at": "2026-12-10T09:18:04.010726Z",
+    "usage": {
+      "active_seconds": 12.11195,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 9145,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 31782,
+      "input_tokens": 16,
+      "list_cost": {
+        "amount": "3",
+        "currency": "USD"
+      },
+      "output_tokens": 859,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_026",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-10T09:18:04.010727Z",
+    "stop_details": null
+  }
+]

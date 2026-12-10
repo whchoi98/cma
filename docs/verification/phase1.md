@@ -16,7 +16,7 @@
 | 15-6 세션 갱신과 권한 | 성공 | `requires_action`으로 멈춘 상태에서 `tools`를 갱신할 수 있었고 그 뒤 허용을 보내 진행했다. 턴이 끝난 뒤 갱신한 정책은 다음 호출에 적용됐다. 실행 중 갱신은 400이다. | `06-permissions.mjs`, `permission-allow.json` |
 | 15-7 Seoul MCP 런타임 조회 | 성공 | 사전 점검에서 확인했다(`preflight.md`). 앞선 `AccessDeniedException`은 런타임 ID가 틀렸을 때의 응답이다. 목록 조회에 `--query`와 `--output text`를 함께 쓰면 페이지마다 query가 적용되어 ID가 `None`으로 나왔다. | `scripts/preflight.sh` |
 | 15-8 노드와 subnet | 성공 | 사전 점검에서 확인했다. `general` 노드는 private subnet 세 곳에 있고 내부 ALB는 그 세 subnet에 둔다. | `preflight.md` |
-| 15-9 유휴 뒤 재개 | 아래 "유휴 뒤 재개"에 기록 | 런타임의 유휴 제한(900초)이 지난 세션에 다시 메시지를 보냈다. | `09-idle.mjs`, `idle-resume.json` |
+| 15-9 유휴 뒤 재개 | 성공, 화면 안내 필요 | 유휴 제한(900초)을 넘겨 16.5분 쉰 세션이 오류 없이 다음 메시지에 답했다. 실행 환경은 새것으로 바뀌어 `/mnt/workspace`의 파일이 없어졌고, 이를 알리는 이벤트는 없다. | `09-idle.mjs`, `idle-resume.json` |
 | 15-10 라이선스 | 확인 | tool runner 번들과 예제는 AWS Intellectual Property License라서 커밋하지 않는다. 이미지에 추가한 나눔스퀘어와 나눔고딕은 SIL Open Font License 1.1이고 라이선스 파일을 `runner/fonts/`에 두었다. Debian 패키지(python3-pandas, python3-matplotlib, curl, jq, ripgrep)는 각 패키지의 오픈 소스 라이선스를 따른다. | `runner/Dockerfile` |
 | 15-11 도쿄 웹 검색 | 성공, 품질은 보완 필요 | 서울 세션이 도쿄 게이트웨이의 `web___WebSearch`를 호출했고 답에 결과 URL 여덟 개를 인용했다. 도구 입력에 `userLocation`은 없다. 첫 검색어 "서울 12월 축제 행사 추천"의 상위 결과에는 2024년 기사와 일본어 페이지가 섞여 있었고, 모델이 검색어를 바꿔 한 번 더 검색했다. | `04-web-search.mjs`, `web-search.json` |
 | 15-12 connector의 CloudFormation 지원 | 성공 | `AWS::BedrockAgentCore::GatewayTarget`의 connector 대상으로 스택을 만들었다. | `infra/web-search.yaml` |
@@ -85,7 +85,16 @@ Task 8, 9, 15가 이 표의 값을 쓴다.
 
 ## 유휴 뒤 재개
 
-`09-idle.mjs`가 파일을 쓰고 16.5분 기다린 뒤 같은 세션에 그 파일을 다시 요청한다. 결과는 실험이 끝나면 이 장에 적는다.
+`09-idle.mjs`가 `/mnt/workspace/keep.txt`를 쓰고 16.5분 기다린 뒤 같은 세션에 그 파일을 다시 요청했다.
+
+| 확인 | 결과 |
+| --- | --- |
+| 두 번째 메시지의 처리 | `end_turn`으로 끝났다. `session.error`와 `session.status_rescheduled`는 없었다. |
+| 작업 폴더의 파일 | `cat: /mnt/workspace/keep.txt: No such file or directory`. 폴더가 비어 있었다. |
+| 재개에 걸린 시간 | 메시지에서 도구 호출까지 1.4초, 도구 호출에서 결과까지 1.5초. 쉬기 전의 같은 호출은 합쳐서 1.4초였다. |
+| 대화 내용 | 모델은 이전 대화를 그대로 알고 있었다. 사라지는 것은 실행 환경의 파일이다. |
+
+실행 환경이 바뀌었다는 신호가 이벤트에 없으므로 화면이 직접 안내한다. 마지막 이벤트에서 15분이 넘게 지난 세션에 메시지를 보내면 "작업 폴더의 파일은 초기화됐을 수 있고 산출물 폴더의 파일은 그대로"라는 안내 줄을 보여 준다. 에이전트의 system prompt에도 이전 파일이 필요하면 먼저 있는지 확인하라고 적었다.
 
 ## 스모크 테스트
 
