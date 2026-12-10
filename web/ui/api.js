@@ -51,6 +51,9 @@ export const interrupt = (id) => request('POST', session(id, '/interrupt'), {});
 export const setMode = (id, mode) => request('POST', session(id, '/mode'), { mode });
 export const deleteSession = (id) => request('DELETE', session(id));
 export const listFiles = (id) => request('GET', session(id, '/files'));
+// The address of one output file. `name` is its path under /mnt/outputs; each part is
+// encoded once, which is what the server decodes.
+export const fileUrl = (id, name) => session(id, `/files/${String(name).split('/').map(encodeURIComponent).join('/')}`);
 export const listSkills = () => request('GET', '/api/skills');
 export const logout = () => request('POST', '/auth/logout', {});
 

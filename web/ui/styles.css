@@ -143,14 +143,11 @@ button {
 
 /* ---------- frame ---------- */
 
+/* three columns: the session list, the conversation, the panel; the two at the sides fold */
 .app {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  display: flex;
   height: 100vh;
   height: 100dvh;
-}
-.app.is-collapsed {
-  grid-template-columns: minmax(0, 1fr);
 }
 .app.is-collapsed .sidebar {
   display: none;
@@ -158,7 +155,9 @@ button {
 
 .sidebar {
   display: flex;
+  flex: none;
   flex-direction: column;
+  width: 260px;
   min-height: 0;
   background: var(--chrome);
   border-right: 1px solid var(--line);
@@ -212,22 +211,92 @@ button {
 .session-list li + li {
   margin-top: 2px;
 }
+.session-day + .session-day {
+  margin-top: 16px;
+}
+.session-day h2 {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--dim);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+/* the title and the model on the left, the delete button on the right */
+.session-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: 6px;
+}
+.session-item:hover,
+.session-item.is-current {
+  background: var(--raised);
+}
 .session-link {
   display: block;
+  min-width: 0;
   padding: 6px 8px;
   border-radius: 6px;
   color: var(--fg);
   text-decoration: none;
+}
+.session-item.is-current .session-link {
+  color: var(--strong);
+}
+.session-title,
+.session-model {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.session-link:hover {
+.session-model {
+  color: var(--dim);
+  font-size: 0.75rem;
+}
+/* shown when the pointer or the focus is on the item; always on a touch screen */
+.session-delete {
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  opacity: 0;
+}
+.session-item:hover .session-delete,
+.session-delete:focus-visible {
+  opacity: 1;
+}
+.session-delete:hover {
+  background: var(--line);
+  color: var(--err);
+}
+@media (hover: none) {
+  .session-delete {
+    opacity: 1;
+  }
+}
+/* the one question before a session is deleted, in the place of the item */
+.session-item.is-asking {
+  display: block;
+  padding: 6px 8px;
   background: var(--raised);
 }
-.session-link[aria-current="page"] {
-  background: var(--raised);
-  color: var(--strong);
+.session-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--dim);
+  font-size: 0.75rem;
+}
+.session-ask .text-button {
+  font-size: inherit;
+}
+.text-button.is-danger {
+  color: var(--err);
+  font-weight: 700;
+}
+.text-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .empty {
   margin: 0;
@@ -235,14 +304,45 @@ button {
   color: var(--dim);
 }
 
+.sidebar-foot {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+}
+.setting {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: baseline;
+  font-size: 0.8125rem;
+}
+.setting + .setting {
+  margin-top: 4px;
+}
+.setting-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.setting-option {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.setting-option:hover {
+  color: var(--fg);
+}
+.setting-option[aria-pressed="true"] {
+  color: var(--strong);
+  font-weight: 700;
+}
 .account {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
-  color: var(--dim);
+  margin-top: 12px;
 }
 .account-name {
   min-width: 0;
@@ -267,6 +367,7 @@ button {
 
 .term {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -281,6 +382,7 @@ button {
   color: var(--dim);
 }
 .topbar-title {
+  flex: 1;
   margin: 0;
   min-width: 0;
   overflow: hidden;
@@ -310,6 +412,137 @@ button {
 
 .scrim {
   display: none;
+}
+
+/* ---------- the panel on the right: files, skills, MCP ---------- */
+
+.panel {
+  display: none;
+  flex: none;
+  width: 320px;
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow-y: auto;
+  background: var(--chrome);
+  border-left: 1px solid var(--line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+.app.has-panel .panel {
+  display: block;
+}
+.panel-section + .panel-section {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+/* as tall as the bar beside it, so the first heading sits on the line of the title */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+}
+.panel-head h2 {
+  margin: 0;
+  color: var(--strong);
+  font-size: inherit;
+  font-weight: 700;
+}
+.panel-note {
+  color: var(--dim);
+  font-size: 0.8125rem;
+  word-break: keep-all;
+}
+.panel-note + .panel-note,
+.mcp-list + .panel-note {
+  margin-top: 8px;
+}
+.panel-note.is-error {
+  color: var(--err);
+  font-weight: 700;
+}
+
+.file-list,
+.skill-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.skill-list {
+  margin-top: 0;
+}
+.file + .file,
+.skill-list li + li,
+.mcp-item + .mcp-item {
+  margin-top: 12px;
+}
+.file-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.file-name,
+.skill-name,
+.mcp-item dt {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  font-variant-ligatures: none;
+}
+.file-name {
+  min-width: 0;
+  color: var(--ask);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.file-size {
+  flex: none;
+  color: var(--dim);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+/* a chart is drawn on white, so the frame around the preview is white in both themes */
+.file-preview {
+  display: block;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.file-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 240px;
+  object-fit: contain;
+}
+
+.skill-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ask);
+  text-align: left;
+  cursor: pointer;
+}
+.skill-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.skill-about,
+.mcp-item dd {
+  margin: 4px 0 0;
+  color: var(--dim);
+  font-size: 0.8125rem;
+  word-break: keep-all;
+}
+.mcp-list {
+  margin: 0;
+}
+.mcp-item dt {
+  color: var(--strong);
 }
 
 /* ---------- terminal ---------- */
@@ -717,6 +950,20 @@ button {
   .ask-reason {
     font-size: 1rem;
   }
+  /* text that is a button gets a taller place for a finger */
+  .setting {
+    align-items: center;
+  }
+  .setting-option,
+  .skill-name,
+  .session-ask .text-button,
+  .panel-head .text-button,
+  .account .text-button {
+    padding-block: 8px;
+  }
+  .session-ask {
+    align-items: center;
+  }
   /* no Shift+Tab on a phone: the mode name itself is the button */
   .foot-keys {
     display: none;
@@ -824,15 +1071,39 @@ button {
   margin: 0 1ch 0 0;
 }
 
+/* ---------- below 1100px the panel lies over the conversation ---------- */
+
+@media (max-width: 1099.98px) {
+  .panel,
+  .app.has-panel .panel {
+    display: block;
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(340px, 88vw);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform 160ms ease-out, visibility 0s linear 160ms;
+  }
+  .app.is-panel-drawer .panel {
+    transform: none;
+    visibility: visible;
+    transition: transform 160ms ease-out, visibility 0s;
+  }
+  .app.is-panel-drawer .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: var(--scrim);
+  }
+}
+
 /* ---------- narrow screens: the session list is a drawer ---------- */
 
 @media (max-width: 759.98px) {
   :root {
     --mono-size: 0.8125rem;
-  }
-  .app,
-  .app.is-collapsed {
-    grid-template-columns: minmax(0, 1fr);
   }
   .sidebar,
   .app.is-collapsed .sidebar {

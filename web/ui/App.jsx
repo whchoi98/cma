@@ -1,22 +1,25 @@
 // The frame of the app: sessions on the left, the conversation in the middle with the
-// prompt under it. The page keeps the open session in the address (`#/s/<id>`), so a
-// reload comes back to it.
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+// prompt under it, files, skills and MCP servers on the right. The page keeps the open
+// session in the address (`#/s/<id>`), so a reload comes back to it.
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import * as api from './api.js';
 import { parseSlash, skillMessage } from './commands.js';
 import { createConnection } from './connection.js';
 import { resultText } from './format.js';
-import { errorText, t } from './i18n.js';
+import { errorText, setLang, t } from './i18n.js';
 import { helpNote, mcpNote, modeLabel, modelNotice, skillsNote, statusNote, unknownNote, usageNote } from './notes.js';
 import { PermissionDialog } from './PermissionDialog.jsx';
 import { choiceToBody, createAnswerGate, decide, nextMode } from './permission.js';
 import { Prompt } from './Prompt.jsx';
+import { createStorage, loadSettings, saveSettings } from './settings.js';
 import { Sidebar, titleOf } from './Sidebar.jsx';
+import { SidePanel } from './SidePanel.jsx';
 import { initialState, reduce, reduceAll } from './state.js';
 import { StatusLine } from './StatusLine.jsx';
 import { SignIn, StartBox, Transcript } from './Transcript.jsx';
 
-const NARROW = '(max-width: 759.98px)';
+const NARROW = '(max-width: 759.98px)'; // the session list is a drawer
+const OVERLAY = '(max-width: 1099.98px)'; // the panel on the right is a drawer
 const TOUCH = '(hover: none) and (pointer: coarse)';
 const NEAR_BOTTOM = 80; // px from the end within which new rows keep the view at the end
 const HINT_MS = 4000; // how long a line under the prompt stays
@@ -50,13 +53,23 @@ function idleFocus() {
   return !element || element === document.body || !element.matches('input, textarea, select, button, a, [tabindex]');
 }
 
-function SidebarIcon() {
+// A window with a column marked on one side: the session list (left) or the panel (right).
+function ColumnIcon({ side }) {
   return (
     <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2" />
-      <path d="M6 2.6v10.8" />
+      <path d={side === 'right' ? 'M10 2.6v10.8' : 'M6 2.6v10.8'} />
     </svg>
   );
+}
+
+// localStorage when the browser gives it; reading the property itself can throw.
+function browserStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 export function App() {
@@ -76,8 +89,13 @@ export function App() {
   const [draft, setDraft] = useState('');
   const [failure, setFailure] = useState(null); // an error code to show
   const [creating, setCreating] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true); // wide screens
-  const [drawerOpen, setDrawerOpen] = useState(false); // narrow screens
+  const storage = useRef(null);
+  if (!storage.current) storage.current = createStorage(browserStorage());
+  const [settings, setSettings] = useState(() => loadSettings(storage.current)); // language, theme, which columns are open
+  const [drawerOpen, setDrawerOpen] = useState(false); // the session list on a narrow screen
+  const [panelDrawer, setPanelDrawer] = useState(false); // the panel where it lies over the conversation
+  const [files, setFiles] = useState({ id: null, list: null, failed: false }); // output files of the open session
+  const [, redraw] = useReducer((count) => count + 1, 0);
   const [expandAll, setExpandAll] = useState(false);
   const [allowTools, setAllowTools] = useState([]); // tools not to ask about again in this session
   const [sent, setSent] = useState([]); // ids of the permission questions an answer was sent for
@@ -91,8 +109,28 @@ export function App() {
   const atEnd = useRef(true);
   const carry = useRef(null); // { id, note?, message? } for the session that is about to open
   const live = useRef({}); // the latest values, for listeners that are attached once
-  live.current = { state, activeId, drawerOpen, cycleMode, deliver };
+  live.current = { state, activeId, drawerOpen, panelDrawer, cycleMode, deliver };
   if (!gate.current) gate.current = createAnswerGate({ send: (entry) => live.current.deliver(entry) });
+  setLang(settings.lang); // before anything below writes a word
+
+  const update = useCallback((patch) => setSettings(saveSettings(storage.current, patch)), []);
+
+  // The language and the theme of the page. `system` leaves the theme to the browser.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.lang = settings.lang;
+    if (settings.theme === 'system') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', settings.theme);
+  }, [settings.lang, settings.theme]);
+
+  // Which columns are drawers depends on the width of the window.
+  useEffect(() => {
+    const widths = [window.matchMedia(NARROW), window.matchMedia(OVERLAY)];
+    for (const width of widths) width.addEventListener('change', redraw);
+    return () => {
+      for (const width of widths) width.removeEventListener('change', redraw);
+    };
+  }, []);
 
   const fail = useCallback((error) => {
     if (error?.code !== 'unauthorized') setFailure(error?.code ?? 'internal_error');
@@ -138,6 +176,7 @@ export function App() {
     setAllowTools([]);
     setSent([]);
     setLink(null);
+    setFiles({ id: activeId, list: null, failed: false });
     quiet.current = null;
     atEnd.current = true;
     if (!activeId || !signedIn) return undefined;
@@ -223,6 +262,32 @@ export function App() {
     if (status === 'idle' && signedIn && activeId) refreshSessions().catch(() => {});
   }, [status, signedIn, activeId, refreshSessions]);
 
+  // The files the agent saved, read while the panel is shown: when it opens, when a session
+  // opens and each time a turn ends.
+  const narrow = () => window.matchMedia(NARROW).matches;
+  const overlay = () => window.matchMedia(OVERLAY).matches;
+  const sidebarShown = Boolean(signedIn) && (narrow() ? drawerOpen : settings.sidebarOpen);
+  const panelShown = Boolean(signedIn) && (overlay() ? panelDrawer : settings.panelOpen);
+  const loadFiles = useCallback((id) => {
+    const keep = (change) => setFiles((current) => (current.id === id ? { ...current, ...change } : current));
+    api.listFiles(id).then(
+      (data) => keep({ list: data.files, failed: false }),
+      (error) => {
+        if (error.code !== 'unauthorized') keep({ failed: true });
+      },
+    );
+  }, []);
+  const working = status === 'running';
+  const filesFor = useRef({ shown: false, id: null, working: false });
+  useEffect(() => {
+    const before = filesFor.current;
+    filesFor.current = { shown: panelShown, id: activeId, working };
+    if (!panelShown || !activeId) return;
+    const opened = !before.shown || before.id !== activeId;
+    const turnEnded = before.working && !working;
+    if (opened || turnEnded) loadFiles(activeId);
+  }, [panelShown, activeId, working, loadFiles]);
+
   // new rows keep the view at the end, unless the reader has scrolled up
   useEffect(() => {
     const box = scroller.current;
@@ -242,6 +307,7 @@ export function App() {
         setExpandAll((value) => !value);
       } else if (event.key === 'Escape') {
         if (live.current.drawerOpen) setDrawerOpen(false);
+        else if (live.current.panelDrawer) setPanelDrawer(false);
         else if (live.current.state.status === 'running') interrupt();
         else setDraft('');
       } else if (event.key === 'Tab' && event.shiftKey && (document.activeElement === prompt.current || idleFocus())) {
@@ -255,8 +321,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [interrupt]);
 
-  const narrow = () => window.matchMedia(NARROW).matches;
-  const toggleSidebar = () => (narrow() ? setDrawerOpen((value) => !value) : setSidebarOpen((value) => !value));
+  const toggleSidebar = () => (narrow() ? setDrawerOpen((value) => !value) : update({ sidebarOpen: !settings.sidebarOpen }));
+  const togglePanel = () => (overlay() ? setPanelDrawer((value) => !value) : update({ panelOpen: !settings.panelOpen }));
 
   const models = config?.models ?? [];
   const active = sessions.find((session) => session.id === activeId) ?? record;
@@ -330,6 +396,29 @@ export function App() {
     });
   }
 
+  // Deletes a session after the list asked once. The open one is closed first, so its
+  // stream does not report a session that is gone. False when it could not be deleted.
+  async function removeSession(session) {
+    if (session.id === live.current.activeId) openSession(null);
+    try {
+      await api.deleteSession(session.id);
+    } catch (error) {
+      if (error.code !== 'not_found') {
+        fail(error);
+        return false;
+      }
+    }
+    await refreshSessions().catch(() => {});
+    return true;
+  }
+
+  // A skill picked in the panel: its name goes to the prompt, ready for the request.
+  function fillSkill(name) {
+    setDraft(`/${name} `);
+    setPanelDrawer(false);
+    prompt.current?.focus();
+  }
+
   async function signOut() {
     try {
       const { location } = await api.logout();
@@ -401,8 +490,6 @@ export function App() {
     return undefined;
   }
 
-  const sidebarShown = signedIn && (narrow() ? drawerOpen : sidebarOpen);
-
   // the line under the prompt: a hint on the left, the model and the permission mode on the right
   const foot = (
     <div className="prompt-foot">
@@ -433,26 +520,41 @@ export function App() {
   );
 
   return (
-    <div className={`app${signedIn && sidebarOpen ? '' : ' is-collapsed'}${drawerOpen ? ' is-drawer' : ''}`}>
+    <div className={`app${signedIn && settings.sidebarOpen ? '' : ' is-collapsed'}${drawerOpen ? ' is-drawer' : ''}${signedIn && settings.panelOpen ? ' has-panel' : ''}${panelDrawer ? ' is-panel-drawer' : ''}`}>
       {signedIn ? (
         <Sidebar
           sessions={sessions}
+          models={models}
           activeId={activeId}
           username={me?.username}
           creating={creating || !config}
+          settings={settings}
           onNew={() => startSession(model?.key, mode)}
           onPick={() => setDrawerOpen(false)}
+          onDelete={removeSession}
+          onSetting={update}
           onSignOut={signOut}
         />
       ) : null}
-      {drawerOpen ? <div className="scrim" onClick={() => setDrawerOpen(false)} /> : null}
+      {drawerOpen || panelDrawer ? (
+        <div
+          className="scrim"
+          onClick={() => {
+            setDrawerOpen(false);
+            setPanelDrawer(false);
+          }}
+        />
+      ) : null}
       <main className="term">
         {signedIn ? (
           <header className="topbar">
             <button type="button" className="icon-button" aria-label={sidebarShown ? t('sidebar.hide') : t('sidebar.show')} aria-expanded={sidebarShown} onClick={toggleSidebar}>
-              <SidebarIcon />
+              <ColumnIcon side="left" />
             </button>
             <h1 className="topbar-title">{activeId && active ? titleOf(active) : 'CMA Desk'}</h1>
+            <button type="button" className="icon-button" aria-label={panelShown ? t('panel.hide') : t('panel.show')} aria-expanded={panelShown} onClick={togglePanel}>
+              <ColumnIcon side="right" />
+            </button>
           </header>
         ) : null}
         <div
@@ -497,6 +599,18 @@ export function App() {
           ) : null}
         </div>
       </main>
+      {signedIn ? (
+        <SidePanel
+          sessionId={activeId}
+          files={files.id === activeId ? files.list : null}
+          filesFailed={files.id === activeId && files.failed}
+          skills={skills}
+          mcp={config?.mcp}
+          regions={config?.regions}
+          onRefresh={() => activeId && loadFiles(activeId)}
+          onSkill={fillSkill}
+        />
+      ) : null}
     </div>
   );
 }
