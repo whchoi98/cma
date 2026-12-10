@@ -7,3 +7,9 @@ infra/env.local.sh
 docs/verification/raw/
 .superpowers/
 *.log
+!.env.example
+.claude/settings.local.json
+.claude/worktrees/
+docs/images/architecture/.aws-icon-bundle
+docs/images/architecture/**/__pycache__/
+docs/images/architecture/build/*@1x.png
