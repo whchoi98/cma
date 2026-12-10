@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { AuthError } from './auth.js';
+import { registerSessionRoutes } from './sessions.js';
 
 const CSP = "default-src 'self'; img-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -169,7 +170,7 @@ const LOGIN_FAILED_PAGE = `<!doctype html>
 
 // ---------------------------------------------------------------- server
 
-export function createServer({ config, auth, store, cma, files, skills, log, staticDir, routes }) {
+export function createServer({ config, auth, store, cma, files, skills, log, staticDir, routes, now = Date.now }) {
   const root = resolve(staticDir);
   const router = createRouter();
   const streams = new Set();
@@ -181,7 +182,8 @@ export function createServer({ config, auth, store, cma, files, skills, log, sta
   };
 
   router.get('/api/me', async (ctx) => ctx.json(200, { sub: ctx.user.sub, username: ctx.user.username }));
-  // extra routes: feature modules and tests
+  if (store && cma) registerSessionRoutes(router, { config, store, cma, now, log });
+  // extra routes: tests
   if (routes) routes(router, { config, auth, store, cma, files, skills, log });
 
   // A state-changing request must carry the app's header (a cross-site form cannot set it)

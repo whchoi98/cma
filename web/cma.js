@@ -10,6 +10,14 @@ export class CmaError extends Error {
   }
 }
 
+// An event as the browser may see it. `sent_by` names the caller's role (ARN and unique ID)
+// and is left out; no other field of an event carries an identifier of the account.
+export function publicEvent(event) {
+  if (!event || typeof event !== 'object' || !('sent_by' in event)) return event;
+  const { sent_by: _sender, ...rest } = event;
+  return rest;
+}
+
 const CODES = new Map([
   [404, 'not_found'],
   [429, 'rate_limited'],

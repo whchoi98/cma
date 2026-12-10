@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCma, CmaError, mapError } from '../cma.js';
+import { readFileSync } from 'node:fs';
+import { createCma, CmaError, mapError, publicEvent } from '../cma.js';
 import { toolsForMode } from '../modes.js';
 
 const httpError = (status, message = `status ${status}`) => Object.assign(new Error(message), { status });
@@ -149,4 +150,17 @@ test('mapError maps 404, 429, 529, 400, 403 and 500', () => {
   assert.equal(mapError(new Error('socket hang up')).status, 502);
   const already = new CmaError('invalid', 400, 'x');
   assert.equal(mapError(already), already);
+});
+
+test('publicEvent leaves out sent_by and keeps every other field', () => {
+  const events = JSON.parse(readFileSync(new URL('./fixtures/text-turn.json', import.meta.url), 'utf8'));
+  const sent = events.find((event) => event.type === 'user.message');
+  assert.ok(sent.sent_by, 'the fixture carries sent_by');
+  const { sent_by: _sender, ...rest } = sent;
+  assert.deepEqual(publicEvent(sent), rest);
+  assert.ok(sent.sent_by, 'the input is not changed');
+  for (const event of events) assert.equal(JSON.stringify(publicEvent(event)).includes('sent_by'), false);
+  const plain = { id: 'e1', type: 'agent.message' };
+  assert.equal(publicEvent(plain), plain);
+  assert.equal(publicEvent(null), null);
 });
