@@ -1,0 +1,535 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  CMA Desk core (Seoul): image repositories, data bucket, session table, the roles for Claude
+  Managed Agents sessions and the tool runner, the tool runner's AgentCore Runtime, the gateway
+  to the Seoul open data MCP runtime, the Cognito user pool, and the web Pod's role.
+
+# Deployed three times: without an image (roles and repositories), with RunnerImageUri (creates
+# the runtime), and with PublicBaseUrl (adds the CloudFront address to the Cognito client).
+
+Parameters:
+  RunnerImageUri:
+    Type: String
+    Default: ""
+    Description: Tool runner image in RunnerRepository. Empty on the first deploy.
+  PublicBaseUrl:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://[A-Za-z0-9.-]+$"
+    Description: The CloudFront address, such as https://d111111abcdef8.example. Empty until the edge stack exists.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  VpcOriginSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: CloudFront-VPCOrigins-Service-SG, the group of the CloudFront VPC origin network interfaces.
+  ClusterSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Cluster security group of the EKS cluster. The ALB sends to Pods in it.
+  ClusterName:
+    Type: String
+    Default: icn-eks-01
+  SeoulMcpRuntimeId:
+    Type: String
+    AllowedPattern: "^[A-Za-z][A-Za-z0-9_]{0,47}-[A-Za-z0-9]{10}$"
+    Description: AgentCore Runtime ID of the Seoul open data MCP server.
+  WebSearchRegion:
+    Type: String
+    Default: ap-northeast-1
+    Description: Region of the web search gateway (cma-desk-web-search).
+
+Conditions:
+  HasImage: !Not [!Equals [!Ref RunnerImageUri, ""]]
+  HasPublicUrl: !Not [!Equals [!Ref PublicBaseUrl, ""]]
+
+Resources:
+  # ---------------------------------------------------------------- images
+  RunnerRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: cma-desk-runner
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: cma-desk-web
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+
+  # ---------------------------------------------------------------- data
+  # outputs/<session id>/ holds what a session writes; skills/ holds the skills sessions mount.
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-session-outputs
+            Status: Enabled
+            Prefix: outputs/
+            ExpirationInDays: 7
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt DataBucket.Arn
+              - !Sub "${DataBucket.Arn}/*"
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
+
+  # One item per session: who owns it, its model and permission mode. Also the daily counter.
+  SessionTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cma-desk-sessions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: user, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: user, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  # ---------------------------------------------------------------- Claude Managed Agents
+  # The role a session runs as. The service assumes it to call the model, the tool runner and
+  # the gateways. Agents name it as their execution_identity.
+  SessionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cma-desk-session-role
+      MaxSessionDuration: 3600
+      # The service assumes only roles that carry this tag.
+      Tags: [{ Key: ManagedAgentsExecutionRole, Value: enabled }]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CmaForThisAccountsSessions
+            Effect: Allow
+            Principal: { Service: bedrock.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/*/anthropic-session/*"
+      Policies:
+        - PolicyName: cma-session
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CallTheModel
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-opus-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-sonnet-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5"
+                  # A global inference profile sends the call to the model in any of its Regions.
+                  - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*"
+                  # Bedrock also checks each model call against the session's project.
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/*"
+              - Sid: RunTheToolRunner
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:InvokeAgentRuntime
+                  - bedrock-agentcore:StopRuntimeSession
+                  # Read when a session with S3 folders is created: the service refuses a V1 runtime.
+                  - bedrock-agentcore:GetAgentRuntime
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/cma_desk_runner-*"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/cma_desk_runner-*/runtime-endpoint/*"
+              - Sid: CallTheGatewaysTools
+                Effect: Allow
+                Action: bedrock-agentcore:InvokeGateway
+                Resource:
+                  - !GetAtt SeoulGateway.GatewayArn
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${WebSearchRegion}:${AWS::AccountId}:gateway/cma-desk-web-search-*"
+
+  # The role the tool runner's container runs as. Every command a model runs in the container
+  # can use these permissions, so nothing is here that an agent's command should not have.
+  RunnerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cma-desk-runner-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock-agentcore.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/cma_desk_runner-*"
+      Policies:
+        - PolicyName: runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: PullTheImage
+                Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !GetAtt RunnerRepository.Arn
+              - Sid: SignInToEcr
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: WriteTheRuntimesLog
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:DescribeLogStreams, logs:CreateLogStream, logs:PutLogEvents]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/cma_desk_runner-*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/cma_desk_runner-*:log-stream:*"
+              - Sid: FindTheLogGroup
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: "*"
+              - Sid: WorkloadTokens
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:GetWorkloadAccessToken
+                  - bedrock-agentcore:GetWorkloadAccessTokenForJWT
+                Resource: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default*"
+              # The tool runner's connection back to the session it runs for.
+              - Sid: ConnectToTheSession
+                Effect: Allow
+                Action: bedrock:CreateAnthropicSessionConnection
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/*/anthropic-session/*"
+        # Every session on the runtime shares this role, so this policy is what keeps each session
+        # to its own folder. On platform version V2, AgentCore sets aws:AgentCoreRuntimeSourceSid
+        # to the session's ID, the same ID {session_id} names in a mount.
+        - PolicyName: s3-session-folders
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListEachSessionsOwnFolder
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - "outputs/${aws:AgentCoreRuntimeSourceSid}/*"
+                      - "outputs/${aws:AgentCoreRuntimeSourceSid}"
+              - Sid: ReadAndWriteEachSessionsOwnFolder
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:AbortMultipartUpload
+                Resource: !Join ["", [!GetAtt DataBucket.Arn, "/outputs/${aws:AgentCoreRuntimeSourceSid}/*"]]
+              # Read only, so no session can change a skill.
+              - Sid: ListTheSkills
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ["skills/*", "skills"]
+              - Sid: ReadTheSkills
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${DataBucket.Arn}/skills/*"
+
+  # The tool runner. Sessions name its ARN as their environment_id.
+  Runner:
+    Type: AWS::BedrockAgentCore::Runtime
+    Condition: HasImage
+    Properties:
+      AgentRuntimeName: cma_desk_runner
+      Description: CMA Desk tool runner for Claude Managed Agents sessions
+      AgentRuntimeArtifact:
+        ContainerConfiguration: { ContainerUri: !Ref RunnerImageUri }
+      RoleArn: !GetAtt RunnerRole.Arn
+      # PUBLIC, because the tool runner connects out to the service's public endpoint.
+      NetworkConfiguration: { NetworkMode: PUBLIC }
+      ProtocolConfiguration: HTTP
+      # AgentCore stops a session's container after 15 idle minutes.
+      LifecycleConfiguration: { IdleRuntimeSessionTimeout: 900 }
+      PlatformVersion: V2
+
+  # ---------------------------------------------------------------- Seoul open data MCP
+  # The gateway calls the existing MCP runtime as this role, signed with SigV4.
+  SeoulGatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock-agentcore.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/*"
+      Policies:
+        - PolicyName: seoul-mcp-runtime
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeTheSeoulMcpRuntime
+                Effect: Allow
+                Action: bedrock-agentcore:InvokeAgentRuntime
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/${SeoulMcpRuntimeId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/${SeoulMcpRuntimeId}/runtime-endpoint/*"
+
+  # The service calls this gateway as the session role, signed with SigV4.
+  SeoulGateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Properties:
+      Name: cma-desk-seoul
+      Description: Seoul open data MCP server for CMA Desk sessions
+      AuthorizerType: AWS_IAM
+      ProtocolType: MCP
+      RoleArn: !GetAtt SeoulGatewayRole.Arn
+
+  SeoulTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref SeoulGateway
+      Name: seoul
+      Description: The Seoul open data MCP runtime, called with the gateway role
+      TargetConfiguration:
+        Mcp:
+          McpServer:
+            # The gateway calls this URL as given, so the runtime ARN is URL-encoded here.
+            Endpoint: !Sub "https://bedrock-agentcore.${AWS::Region}.${AWS::URLSuffix}/runtimes/arn%3A${AWS::Partition}%3Abedrock-agentcore%3A${AWS::Region}%3A${AWS::AccountId}%3Aruntime%2F${SeoulMcpRuntimeId}/invocations?qualifier=DEFAULT"
+            ListingMode: DEFAULT
+      CredentialProviderConfigurations:
+        - CredentialProviderType: GATEWAY_IAM_ROLE
+          CredentialProvider:
+            IamCredentialProvider:
+              Service: bedrock-agentcore
+              Region: !Ref AWS::Region
+
+  # ---------------------------------------------------------------- login
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: cma-desk
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 1
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{ Name: admin_only, Priority: 1 }]
+      MfaConfiguration: "OFF"
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      # cma-desk-<first part of the stack ID>, unique without naming the account
+      Domain: !Join ["-", [cma-desk, !Select [0, !Split ["-", !Select [2, !Split ["/", !Ref AWS::StackId]]]]]]
+
+  # A public client: no secret, authorization code with PKCE.
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: cma-desk-web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, profile]
+      SupportedIdentityProviders: [COGNITO]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      CallbackURLs: !If
+        - HasPublicUrl
+        - ["http://localhost:8080/auth/callback", !Sub "${PublicBaseUrl}/auth/callback"]
+        - ["http://localhost:8080/auth/callback"]
+      LogoutURLs: !If
+        - HasPublicUrl
+        - ["http://localhost:8080/", !Sub "${PublicBaseUrl}/"]
+        - ["http://localhost:8080/"]
+
+  # ---------------------------------------------------------------- secrets
+  # CloudFront sends this value in a header; the ALB forwards only requests that carry it.
+  OriginVerifySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: cma-desk/origin-verify
+      Description: Header value CloudFront sends to the CMA Desk ALB
+      GenerateSecretString: { PasswordLength: 48, ExcludePunctuation: true }
+
+  # Key the web server signs its session cookie with.
+  CookieKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: cma-desk/cookie-key
+      Description: Signing key of the CMA Desk session cookie
+      GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true }
+
+  # ---------------------------------------------------------------- network and Pod identity
+  # The internal ALB carries this group and the load balancer controller's shared backend group.
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only the CloudFront VPC origin network interfaces may reach the CMA Desk ALB
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !Ref VpcOriginSecurityGroupId
+          Description: CloudFront VPC origins managed service group
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          DestinationSecurityGroupId: !Ref ClusterSecurityGroupId
+          Description: Private EKS IP targets
+
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cma-desk-web-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: pods.eks.amazonaws.com }
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                aws:RequestTag/eks-cluster-arn: !Sub "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${ClusterName}"
+                aws:RequestTag/kubernetes-namespace: cma-desk
+                aws:RequestTag/kubernetes-service-account: cma-desk-web
+      Policies:
+        - PolicyName: cma-desk-web
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ClaudeManagedAgents
+                Effect: Allow
+                Action: bedrock:*Anthropic*
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default/*"
+              # Only a tool runner connects to a session. A role that could would receive a
+              # session's tool calls in place of its tool runner.
+              - Sid: NotAToolRunner
+                Effect: Deny
+                Action: bedrock:CreateAnthropicSessionConnection
+                Resource: "*"
+              # Creating a session also checks the action on the runtime it uses, on the inference
+              # profile of an overridden model, and on each gateway and S3 folder it names.
+              - Sid: StartSessionsOnTheRunnerWithTheseModelsAndServers
+                Effect: Allow
+                Action: bedrock:CreateAnthropicSession
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/cma_desk_runner-*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-opus-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-sonnet-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5"
+                  - !GetAtt SeoulGateway.GatewayArn
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${WebSearchRegion}:${AWS::AccountId}:gateway/cma-desk-web-search-*"
+                  - !GetAtt DataBucket.Arn
+                  - !Sub "${DataBucket.Arn}/outputs/*"
+                  - !Sub "${DataBucket.Arn}/skills/*"
+              - Sid: PatchTheSessionServers
+                Effect: Allow
+                Action: bedrock:UpdateAnthropicSession
+                Resource:
+                  - !GetAtt SeoulGateway.GatewayArn
+                  - !Sub "arn:${AWS::Partition}:bedrock-agentcore:${WebSearchRegion}:${AWS::AccountId}:gateway/cma-desk-web-search-*"
+              - Sid: SessionOwners
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+                Resource: !GetAtt SessionTable.Arn
+              - Sid: ListOutputsAndSkills
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ["outputs/*", "skills/*"]
+              - Sid: ReadOutputsAndSkills
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${DataBucket.Arn}/outputs/*"
+                  - !Sub "${DataBucket.Arn}/skills/*"
+              - Sid: ReadSettings
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/cma-desk/*"
+              - Sid: ReadTheCookieKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref CookieKeySecret
+
+  WebIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Properties:
+      ClusterName: !Ref ClusterName
+      Namespace: cma-desk
+      ServiceAccount: cma-desk-web
+      RoleArn: !GetAtt WebRole.Arn
+
+Outputs:
+  RunnerRepositoryUri:
+    Value: !GetAtt RunnerRepository.RepositoryUri
+  WebRepositoryUri:
+    Value: !GetAtt WebRepository.RepositoryUri
+  BucketName:
+    Value: !Ref DataBucket
+  TableName:
+    Value: !Ref SessionTable
+  SessionRoleArn:
+    Value: !GetAtt SessionRole.Arn
+  RuntimeArn:
+    Condition: HasImage
+    Description: The environment_id of CMA Desk sessions.
+    Value: !GetAtt Runner.AgentRuntimeArn
+  SeoulGatewayArn:
+    Value: !GetAtt SeoulGateway.GatewayArn
+  SeoulGatewayUrl:
+    Value: !GetAtt SeoulGateway.GatewayUrl
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  CognitoDomain:
+    Value: !Sub "${UserPoolDomain}.auth.${AWS::Region}.amazoncognito.com"
+  OriginVerifySecretArn:
+    Value: !Ref OriginVerifySecret
+  CookieKeySecretArn:
+    Value: !Ref CookieKeySecret
+  AlbSecurityGroupId:
+    Value: !GetAtt AlbSecurityGroup.GroupId
+  WebRoleArn:
+    Value: !GetAtt WebRole.Arn
