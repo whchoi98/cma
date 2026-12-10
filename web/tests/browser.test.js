@@ -1,0 +1,758 @@
+// The screen in a real browser, against the sample server (scripted turns, no AWS). The
+// tests run only when CMA_UI_PLAYWRIGHT names the folder of an installed playwright or
+// playwright-core package; without it they are skipped.
+//
+//   CMA_UI_PLAYWRIGHT=<folder> npm run test:browser
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createAuth } from '../auth.js';
+import { loadConfig } from '../config.js';
+import { createSampleCma, createSampleDependencies, loadSampleScript } from '../sample.js';
+import { createServer } from '../server.js';
+
+const folder = process.env.CMA_UI_PLAYWRIGHT;
+const skip = folder ? false : 'set CMA_UI_PLAYWRIGHT to the folder of the playwright package';
+
+// The messages of the four scripted turns: text, Seoul MCP, web search, chart (asks for bash).
+const MESSAGES = ['무엇을 할 수 있어?', '성수동 혼잡도 알려줘', '성수동 팝업 소식 찾아줘', '차트로 그려줘'];
+// What an agent or a tool could send to break out of the text it is shown as.
+const HOSTILE = '<script>window.__ran = 1</script><img src=x onerror="window.__ran = 2"><iframe srcdoc="<script>parent.__ran = 3</script>"></iframe>';
+// a 1x1 PNG, to stand in for a chart the agent saved
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function until(check, what, timeoutMs = 20_000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await sleep(50);
+  }
+}
+
+const freePort = () =>
+  new Promise((done, fail) => {
+    const probe = createNetServer();
+    probe.once('error', fail);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+
+// The script with text in it that would run or draw something if the screen put it on the
+// page as HTML: in the agent's answer, in a tool's input and result, and in a command the
+// user is asked about.
+function hostileScript() {
+  const script = loadSampleScript();
+  const [text, seoul, , chart] = script.turns;
+  text.events.find((event) => event.type === 'agent.message').content[0].text = `${HOSTILE}\n\n[a link](javascript:window.__ran=6)`;
+  seoul.events.find((event) => event.type === 'agent.mcp_tool_use').input = { place: HOSTILE };
+  seoul.events.find((event) => event.type === 'agent.mcp_tool_result').content[0].text = `${HOSTILE}\nsecond line`;
+  chart.events.find((event) => event.type === 'agent.tool_use').input.command = `echo '${HOSTILE}'`;
+  return { turns: [text, seoul, chart] };
+}
+
+// One turn whose answer has two tables: a short value next to a long cell and an address,
+// as a search answer has it, and one with more columns than a phone is wide.
+const TABLE = [
+  '이번 달 성수동 팝업은 두 건입니다.',
+  '',
+  '| 팝업 | 기간 | 비고 |',
+  '| --- | --- | --- |',
+  '| OpenAI ChatGPT 팝업 "닷생 본부" (Scène, 성수동) | 12/17~20 | 한국 첫 ChatGPT 팝업입니다. 올리브영, 무신사 등 8개 기업이 참여합니다. 네이버지도에서 사전 예약합니다. 12/18~20에는 크리에이터 토크가 하루 2회 열립니다. 현장 대기는 받지 않습니다. |',
+  '| 샤넬 홀리데이 팝업 | 11/21~12/31 | 성수 지역으로 표시됩니다. |',
+  '| 일정 안내 | 12/1 | https://example.com/seongsu/popup-december-2026/schedule-and-reservation-guide |',
+  '',
+  '| 장소 | 월요일 | 화요일 | 수요일 | 목요일 | 금요일 | 토요일 | 일요일 | 주간평균 |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  '| 성수카페거리 | 21,000명 | 22,500명 | 23,000명 | 24,500명 | 31,000명 | 46,000명 | 41,500명 | 29,900명 |',
+].join('\n');
+function tableScript() {
+  const [text] = loadSampleScript().turns;
+  text.events.find((event) => event.type === 'agent.message').content[0].text = TABLE;
+  return { turns: [text] };
+}
+
+// A sample server of its own: sessions in memory, one frame every frameMs.
+async function startServer(staticDir, { frameMs, script = loadSampleScript() }) {
+  const port = await freePort();
+  const config = loadConfig({ DATA_MODE: 'sample', AUTH_MODE: 'dev', HOST: '127.0.0.1', PORT: String(port) });
+  const server = createServer({
+    config,
+    auth: createAuth({ config, cookieKey: 'browser-tests-only-cookie-key-0123456789' }),
+    ...createSampleDependencies(),
+    cma: createSampleCma(script, { frameMs }),
+    log: { info() {}, warn() {}, error() {} },
+    staticDir,
+  });
+  await new Promise((done) => server.listen(port, '127.0.0.1', done));
+  const base = `http://127.0.0.1:${port}`;
+
+  async function call(method, path, body) {
+    const response = await fetch(base + path, {
+      method,
+      headers: { 'X-CMA-Desk': '1', 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = response.status === 204 ? null : await response.json().catch(() => null);
+    return { status: response.status, data };
+  }
+  const idle = (id) => until(async () => (await call('GET', `/api/sessions/${id}`)).data?.status === 'idle', `session ${id} idle`);
+  // A session that has already played the first `turns` scripted turns.
+  async function prepared(turns, mode = 'ask') {
+    const { data } = await call('POST', '/api/sessions', { model: 'sonnet', mode });
+    for (const text of MESSAGES.slice(0, turns)) await say(data.id, text);
+    return data.id;
+  }
+  async function say(id, text) {
+    const sent = await call('POST', `/api/sessions/${id}/messages`, { text });
+    assert.ok(sent.status < 300, `message refused: ${sent.status}`);
+    await idle(id);
+  }
+  const events = async (id) => (await call('GET', `/api/sessions/${id}/events`)).data.events;
+  const close = () =>
+    new Promise((done) => {
+      server.closeAllConnections();
+      server.close(done);
+    });
+  return { base, call, idle, prepared, say, events, close };
+}
+
+async function setup() {
+  const { chromium } = await import(pathToFileURL(join(resolve(folder), 'index.mjs')).href);
+  const { build } = await import('../build-ui.mjs');
+  const outDir = mkdtempSync(join(tmpdir(), 'cmad-browser-'));
+  await build({ outDir });
+  // `fast` for whole flows, `slow` (the pace of the real sample server) for what happens in
+  // the middle of a turn, `hostile` for text that tries to become markup, `tables` for an
+  // answer that is hard to lay out
+  const [fast, slow, hostile, tables] = await Promise.all([
+    startServer(outDir, { frameMs: 8 }),
+    startServer(outDir, { frameMs: 40 }),
+    startServer(outDir, { frameMs: 8, script: hostileScript() }),
+    startServer(outDir, { frameMs: 8, script: tableScript() }),
+  ]);
+  const browser = await chromium.launch();
+  return {
+    fast,
+    slow,
+    hostile,
+    tables,
+    browser,
+    async close() {
+      await browser.close();
+      await Promise.all([fast.close(), slow.close(), hostile.close(), tables.close()]);
+      rmSync(outDir, { recursive: true, force: true });
+    },
+  };
+}
+
+const env = skip ? null : await setup();
+test.after(() => env?.close());
+
+const browserTest = (name, run) => test(name, { skip, timeout: 90_000 }, run);
+
+// A page of its own (own storage) on `path`. `before(page)` runs before the first load.
+async function openPage(t, server, { path = '/', before, ...options } = {}) {
+  const context = await env.browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await before?.(page);
+  await page.goto(server.base + path);
+  await page.locator('.prompt-box textarea').waitFor();
+  return { context, page, errors };
+}
+
+const box = (page) => page.locator('.prompt-box textarea');
+const sessionOf = (page) => new URL(page.url()).hash.split('/').pop();
+const count = (page, selector, n) => page.waitForFunction(([s, wanted]) => document.querySelectorAll(s).length >= wanted, [selector, n], { timeout: 20_000 });
+const flat = (text) => text.replace(/\s+/g, ' ').trim();
+const kinds = (page) => page.locator('.transcript .row').evaluateAll((rows) => rows.map((row) => row.className.split(' ')[1]));
+const styled = (page) => page.evaluate(() => document.querySelectorAll('[style]').length);
+
+async function send(page, text) {
+  await box(page).fill(text);
+  await page.keyboard.press('Enter');
+}
+
+// The turn has ended: the screen shows `agents` answers, the server is idle and the line
+// that says the agent is working is gone.
+async function settled(page, server, agents) {
+  await count(page, '.row.agent', agents);
+  await server.idle(sessionOf(page));
+  await page.locator('.status-line').waitFor({ state: 'detached' });
+}
+
+browserTest('a message shows the user row, a tool row with a preview and the agent reply', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(1, 'auto');
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 1);
+
+  await send(page, MESSAGES[1]);
+  await settled(page, fast, 2);
+
+  assert.deepEqual((await kinds(page)).slice(-3), ['user', 'tool', 'agent']);
+  assert.equal(await page.locator('.row.user').last().locator('.body').innerText(), MESSAGES[1]);
+  const tool = page.locator('.row.tool');
+  assert.equal(await tool.count(), 1);
+  assert.match(await tool.getAttribute('class'), /\bis-done\b/);
+  assert.match(await tool.locator('.tool-label').innerText(), /get_population/);
+  // three lines of the result, and how many more there are
+  assert.equal((await tool.locator('pre.out').innerText()).split('\n').length, 3);
+  assert.match(await tool.locator('.more').innerText(), /\+51 lines \(ctrl\+o to expand\)/);
+  assert.match(await page.locator('.row.agent').last().innerText(), /성수/);
+  assert.equal(await box(page).inputValue(), '');
+  assert.deepEqual(errors, []);
+});
+
+browserTest('ctrl+o expands a tool result', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(2, 'auto');
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 2);
+  const lines = async () => (await page.locator('.row.tool pre.out').innerText()).split('\n').length;
+  assert.equal(await lines(), 3);
+
+  await page.keyboard.press('Control+o');
+  await page.locator('.row.tool .more').waitFor({ state: 'detached' });
+  assert.equal(await lines(), 54);
+
+  await page.keyboard.press('Control+o');
+  await page.locator('.row.tool .more').waitFor();
+  assert.equal(await lines(), 3);
+});
+
+browserTest('permission dialog: key 1 allows, key 3 opens the reason line, esc denies', async (t) => {
+  const { fast } = env;
+  const [allowed, denied] = await Promise.all([fast.prepared(3), fast.prepared(3)]);
+  const { page } = await openPage(t, fast, { path: `/#/s/${allowed}` });
+  await count(page, '.row.agent', 3);
+
+  await send(page, MESSAGES[3]);
+  const ask = page.locator('.ask');
+  await ask.waitFor();
+  assert.equal(await ask.getAttribute('aria-label'), 'Bash command');
+  assert.match(await ask.locator('.ask-call').innerText(), /mkdir -p \/mnt\/workspace\/chart/);
+  assert.deepEqual((await ask.locator('.option').allInnerTexts()).map(flat), ['❯ 1. Yes', "2. Yes, and don't ask again for Bash in this session", '3. No, and tell the agent what to do differently (esc)']);
+  // the question has taken the place of the prompt, and the call waits
+  assert.equal(await box(page).count(), 0);
+  assert.match(await page.locator('.row.tool').last().getAttribute('class'), /\bis-asking\b/);
+
+  await page.keyboard.press('1');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 5);
+  assert.match(await page.locator('.row.tool').last().getAttribute('class'), /\bis-done\b/);
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+
+  // the other session: 3 opens the line for a reason, Esc there goes back to the choices,
+  // Esc on the choices opens the line again, Enter sends the refusal
+  await page.goto(`${fast.base}/#/s/${denied}`);
+  await count(page, '.row.agent', 3);
+  await send(page, MESSAGES[3]);
+  await ask.waitFor();
+  await page.keyboard.press('3');
+  const reason = ask.locator('.ask-reason input');
+  await reason.waitFor();
+  assert.equal(await reason.evaluate((input) => input === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  await ask.locator('.picker').waitFor();
+  assert.equal(await ask.count(), 1, 'still asking');
+  await page.keyboard.press('Escape');
+  await reason.waitFor();
+  await reason.fill('표로 보여줘');
+  await page.keyboard.press('Enter');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 5);
+
+  const confirmation = (await fast.events(denied)).find((event) => event.type === 'user.tool_confirmation');
+  assert.equal(confirmation.result, 'deny');
+  assert.equal(confirmation.deny_message, '표로 보여줘');
+  assert.doesNotMatch(await page.locator('.row.tool').last().getAttribute('class'), /\bis-done\b/);
+});
+
+browserTest('choice 2 lets the next call of the same tool pass without a dialog', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(3);
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 3);
+  const confirms = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/confirm')) confirms.push(request.postDataJSON());
+  });
+
+  await send(page, MESSAGES[3]);
+  await page.locator('.ask').waitFor();
+  await page.keyboard.press('2');
+  await page.locator('.ask').waitFor({ state: 'detached' });
+  await settled(page, fast, 5);
+  assert.equal(confirms.length, 1);
+  assert.equal(confirms[0].remember, 'bash');
+
+  // the script comes round to the chart turn again
+  for (const text of MESSAGES.slice(0, 3)) await fast.say(id, text);
+  await count(page, '.row.agent', 8);
+  await send(page, MESSAGES[3]);
+  await settled(page, fast, 10);
+
+  assert.equal(await page.locator('.ask').count(), 0);
+  assert.equal(confirms.length, 1, 'no second question was answered');
+  assert.match(await page.locator('.row.tool').last().getAttribute('class'), /\bis-done\b/);
+  const calls = (await fast.events(id)).filter((event) => event.type === 'agent.tool_use');
+  assert.deepEqual(calls.map((event) => event.evaluated_permission), ['ask', 'allow']);
+});
+
+browserTest('shift+tab cycles ask permissions, auto mode, bypass permissions', async (t) => {
+  const { fast } = env;
+  const { page } = await openPage(t, fast);
+  const mode = page.locator('.mode-switch');
+  assert.equal(await mode.innerText(), 'ask permissions');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await mode.innerText(), 'auto mode');
+  assert.equal(await page.locator('.mode-switch.is-warn').count(), 0);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await mode.innerText(), 'bypass permissions');
+  assert.equal(await page.locator('.mode-switch.is-warn').count(), 1);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await mode.innerText(), 'ask permissions');
+  // the caret never left the prompt
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+
+  // on an open session the server learns the new mode
+  const id = await fast.prepared(1);
+  await page.goto(`${fast.base}/#/s/${id}`);
+  await count(page, '.row.agent', 1);
+  await page.keyboard.press('Shift+Tab');
+  await until(async () => (await fast.call('GET', `/api/sessions/${id}`)).data.mode === 'auto', 'the mode of the session');
+  assert.equal(await mode.innerText(), 'auto mode');
+});
+
+browserTest('esc while working interrupts and the working line disappears', async (t) => {
+  const { slow } = env;
+  const id = await slow.prepared(1, 'auto');
+  const { page } = await openPage(t, slow, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 1);
+
+  await send(page, MESSAGES[1]);
+  await page.locator('.status-line').waitFor();
+  assert.match(await page.locator('.status-line').innerText(), /esc to interrupt/);
+  await page.locator('.row.tool').waitFor();
+  await page.keyboard.press('Escape');
+
+  await page.locator('.status-line').waitFor({ state: 'detached' });
+  await page.locator('.row.notice').waitFor();
+  assert.match(await page.locator('.row.notice').innerText(), /Interrupted · What should the agent do instead\?/);
+  await slow.idle(id);
+  await sleep(600);
+  assert.equal(await page.locator('.row.agent').count(), 1, 'the answer never came');
+  assert.equal(await page.locator('.prompt-action').getAttribute('aria-label'), 'Send');
+  assert.ok((await slow.events(id)).some((event) => event.type === 'user.interrupt'));
+});
+
+browserTest('reload during a pending permission shows the dialog again', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(3);
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 3);
+  await send(page, MESSAGES[3]);
+  await page.locator('.ask').waitFor();
+  await fast.idle(id); // the session waits for the answer
+
+  await page.reload();
+  const ask = page.locator('.ask');
+  await ask.waitFor();
+  assert.equal(await ask.getAttribute('aria-label'), 'Bash command');
+  assert.match(await ask.locator('.ask-call').innerText(), /mkdir -p \/mnt\/workspace\/chart/);
+  assert.equal(await page.locator('.row.agent').count(), 4);
+
+  await page.keyboard.press('1');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 5);
+  assert.match(await page.locator('.row.tool').last().getAttribute('class'), /\bis-done\b/);
+});
+
+browserTest('/model opens a new session and shows the fixed-model notice', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(1);
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 1);
+  assert.match(await page.locator('.prompt-foot').innerText(), /Sonnet 5\.5/);
+
+  await send(page, '/model');
+  const options = page.locator('.row.local .option');
+  await options.first().waitFor();
+  const labels = (await options.allInnerTexts()).map(flat);
+  assert.equal(labels.length, 3);
+  assert.ok(labels.some((label) => /Sonnet 5\.5 \(current\)/.test(label)), labels.join(' | '));
+  assert.match(await page.locator('.row.local').innerText(), /The model is fixed for a session\. Pick the model of a new session/);
+  await page.keyboard.press(String(labels.findIndex((label) => label.includes('Haiku 5.5')) + 1));
+
+  await page.waitForFunction((old) => location.hash.startsWith('#/s/') && !location.hash.endsWith(old), id);
+  const created = sessionOf(page);
+  await page.locator('.row.local').waitFor();
+  assert.match(await page.locator('.row.local').innerText(), /The model is fixed for a session\. A new session will start with Haiku 5\.5\./);
+  assert.match(await page.locator('.start').innerText(), /model: Haiku 5\.5/);
+  assert.match(await page.locator('.prompt-foot').innerText(), /Haiku 5\.5/);
+  assert.equal(await page.locator('.transcript .row.agent').count(), 0);
+  assert.equal((await fast.call('GET', `/api/sessions/${created}`)).data.model, 'haiku');
+  // the session it left is still there, with its model
+  assert.equal((await fast.call('GET', `/api/sessions/${id}`)).data.model, 'sonnet');
+});
+
+browserTest('a tool result containing <script> is shown as text and runs nothing', async (t) => {
+  const { hostile } = env;
+  const { page } = await openPage(t, hostile);
+  const literal = '<script>window.__ran = 1</script>';
+  const harm = () =>
+    page.evaluate(() => ({
+      ran: window.__ran ?? null,
+      elements: document.querySelectorAll('.term script, .term img, .term iframe, .term [onerror]').length,
+      scripts: [...document.scripts].filter((script) => !new URL(script.src, location.href).pathname.startsWith('/assets/')).length,
+      links: [...document.querySelectorAll('a')].filter((link) => /^\s*javascript:/i.test(link.getAttribute('href') ?? '')).length,
+    }));
+  const harmless = { ran: null, elements: 0, scripts: 0, links: 0 };
+
+  await send(page, MESSAGES[0]); // the agent's answer carries the markup
+  await settled(page, hostile, 1);
+  await send(page, MESSAGES[1]); // the tool's input and result carry it
+  await settled(page, hostile, 2);
+  await page.keyboard.press('Control+o');
+  const tool = page.locator('.row.tool').first();
+  assert.ok((await tool.locator('.tool-label').innerText()).includes(literal));
+  assert.ok((await tool.locator('pre.out').innerText()).includes(HOSTILE));
+  assert.deepEqual(await harm(), harmless);
+
+  await send(page, MESSAGES[3]); // the command the user is asked about carries it
+  await page.locator('.ask').waitFor();
+  assert.ok((await page.locator('.ask-call').innerText()).includes(HOSTILE));
+  assert.deepEqual(await harm(), harmless);
+
+  // the same conversation read from the history
+  await page.reload();
+  await page.locator('.ask').waitFor();
+  await count(page, '.row.tool', 2);
+  assert.ok((await page.locator('.row.tool').first().locator('pre.out').innerText()).includes(literal));
+  assert.ok((await page.locator('.ask-call').innerText()).includes(HOSTILE));
+  assert.deepEqual(await harm(), harmless);
+});
+
+browserTest('a table keeps a date on one line next to a long cell, and a wide table scrolls in its own box', async (t) => {
+  const { tables } = env;
+  for (const width of [1280, 390]) {
+    const { page } = await openPage(t, tables, { viewport: { width, height: 844 } });
+    await send(page, MESSAGES[0]);
+    await settled(page, tables, 1);
+    // the lines each cell of the second column is drawn on
+    const lines = await page.locator('.row.agent .md-table:first-of-type td:nth-child(2)').evaluateAll((cells) =>
+      cells.map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+      }),
+    );
+    assert.deepEqual(lines, [1, 1, 1], `dates at ${width}px`);
+    const sizes = await page.evaluate(() => {
+      const [first, wide] = [...document.querySelectorAll('.md-table')].map((box) => ({ box: box.clientWidth, table: box.scrollWidth }));
+      return { page: document.documentElement.scrollWidth, window: window.innerWidth, first, wide };
+    });
+    assert.equal(sizes.page, sizes.window, `the page is not wider than the screen at ${width}px`);
+    // the address wraps, so the first table fits; nine columns of words do not fit a phone
+    assert.equal(sizes.first.table, sizes.first.box, `the first table fits at ${width}px`);
+    if (width === 390) assert.ok(sizes.wide.table > sizes.wide.box, 'the wide table scrolls inside its box on a phone');
+    else assert.equal(sizes.wide.table, sizes.wide.box);
+  }
+});
+
+browserTest('at 390px the session list opens as a drawer and the prompt stays visible', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(2, 'auto');
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}`, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  await count(page, '.row.agent', 2);
+  const inView = async (selector) => {
+    const rect = await page.locator(selector).boundingBox();
+    return rect !== null && rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 390.5 && rect.y + rect.height <= 844.5;
+  };
+
+  assert.equal(await page.locator('.sidebar').isVisible(), false);
+  assert.equal(await inView('.prompt-box'), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'nothing is wider than the screen');
+
+  await page.locator('.topbar .icon-button').first().click();
+  await page.locator('.app.is-drawer').waitFor();
+  await page.locator('.sidebar').waitFor({ state: 'visible' });
+  await sleep(250); // the drawer slides in
+  assert.equal(await inView('.sidebar'), true);
+  assert.equal(await page.locator('.scrim').isVisible(), true);
+  assert.equal(await page.locator('.topbar .icon-button').first().getAttribute('aria-expanded'), 'true');
+
+  // picking a session closes the drawer, and the prompt is where it was
+  await page.locator(`.session-link[href="#/s/${id}"]`).click();
+  await page.locator('.app.is-drawer').waitFor({ state: 'detached' });
+  await sleep(250);
+  assert.equal(await page.locator('.sidebar').isVisible(), false);
+  assert.equal(await inView('.prompt-box'), true);
+});
+
+browserTest('no element uses an inline style attribute', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(3);
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 3);
+  assert.equal(await styled(page), 0);
+
+  await send(page, MESSAGES[3]);
+  await page.locator('.ask').waitFor();
+  assert.equal(await styled(page), 0, 'with the permission dialog');
+  await page.keyboard.press('1');
+  await settled(page, fast, 5);
+  await send(page, '/help');
+  await send(page, '/status');
+  await send(page, '/model');
+  await page.locator('.row.local .picker').waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+o');
+  await page.locator('.topbar .icon-button').nth(1).click();
+  await page.locator('.panel').waitFor({ state: 'visible' });
+  await box(page).fill('/');
+  await page.locator('.menu').waitFor();
+
+  assert.equal(await styled(page), 0, 'after the whole flow');
+  assert.deepEqual(errors.filter((text) => /Content Security Policy|Refused to/i.test(text)), []);
+});
+
+browserTest('the prompt has the focus when the page opens and when a session opens', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(1, 'auto');
+  const { page } = await openPage(t, fast);
+  const focused = () => box(page).evaluate((input) => input === document.activeElement);
+  assert.equal(await focused(), true);
+
+  await page.locator(`.session-link[href="#/s/${id}"]`).click();
+  await count(page, '.row.agent', 1);
+  assert.equal(await focused(), true);
+  // a key pressed while nothing has the focus still goes to the prompt
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.type('a');
+  assert.equal(await box(page).inputValue(), 'a');
+});
+
+browserTest('a first message sent before the server has said what it offers still goes out', async (t) => {
+  const { fast } = env;
+  const { page } = await openPage(t, fast, {
+    serviceWorkers: 'block',
+    async before(target) {
+      // the prompt is on the screen while the list of models and modes is still on its way
+      await target.route('**/api/config', async (route) => {
+        await sleep(700);
+        await route.continue();
+      });
+    },
+  });
+  await send(page, MESSAGES[0]);
+  assert.equal(await box(page).inputValue(), '', 'the message is taken');
+
+  await until(() => page.url().includes('#/s/'), 'a session for the message', 5000);
+  await settled(page, fast, 1);
+  assert.equal(await page.locator('.row.user .body').innerText(), MESSAGES[0]);
+  assert.equal(await box(page).inputValue(), '');
+  assert.match(await page.locator('.prompt-foot').innerText(), /Sonnet 5\.5 · ask permissions/);
+});
+
+browserTest('arrow up recalls earlier input, and a recalled /help shows no command list', async (t) => {
+  const { fast } = env;
+  const { page } = await openPage(t, fast);
+  await send(page, MESSAGES[0]);
+  await settled(page, fast, 1);
+  await send(page, '/help');
+  await page.locator('.row.local').waitFor();
+
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await box(page).inputValue(), '/help');
+  assert.equal(await page.locator('.menu').count(), 0);
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await box(page).inputValue(), MESSAGES[0]);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await box(page).inputValue(), '/help');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await box(page).inputValue(), '');
+  // typed, not recalled: the list is there
+  await box(page).fill('/he');
+  await page.locator('.menu').waitFor();
+  assert.match(await page.locator('.menu .is-active').innerText(), /\/help/);
+});
+
+browserTest('offline during a turn shows the offline line, and the missed rows arrive after the network is back', async (t) => {
+  const { slow } = env;
+  const id = await slow.prepared(2, 'auto');
+  const { context, page } = await openPage(t, slow, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 2);
+
+  await send(page, MESSAGES[2]);
+  await count(page, '.row.tool', 2);
+  await context.setOffline(true);
+  await page.waitForFunction(() => /Offline/.test(document.querySelector('.status-line')?.textContent ?? ''), null, { timeout: 10_000 });
+  await slow.idle(id); // the turn ends while the page cannot hear it
+  await sleep(300);
+  assert.equal(await page.locator('.row.agent').count(), 2);
+
+  await context.setOffline(false);
+  await settled(page, slow, 3);
+  assert.equal(await page.locator('.banner.is-error').count(), 0);
+  // what the screen shows now is what a fresh load of the session shows
+  const rows = async () => (await page.locator('.transcript .row').allInnerTexts()).map(flat);
+  const before = await rows();
+  await page.reload();
+  await count(page, '.transcript .row', before.length);
+  assert.deepEqual(await rows(), before);
+});
+
+browserTest('the panel lists the files of the session, and a skill goes to the prompt', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(1, 'auto');
+  const modified = new Date().toISOString();
+  const { page } = await openPage(t, fast, {
+    path: `/#/s/${id}`,
+    serviceWorkers: 'block',
+    async before(target) {
+      await target.route('**/api/sessions/*/files', (route) => route.fulfill({ json: { files: [{ name: 'seongsu-crowd.png', size: 48_312, modified }, { name: 'crowd.csv', size: 61, modified }] } }));
+      await target.route('**/api/sessions/*/files/seongsu-crowd.png', (route) => route.fulfill({ body: PNG, contentType: 'image/png' }));
+    },
+  });
+  await count(page, '.row.agent', 1);
+  const toggle = page.locator('.topbar .icon-button').nth(1);
+  assert.equal(await page.locator('.panel').isVisible(), false);
+
+  await toggle.click();
+  await page.locator('.panel').waitFor({ state: 'visible' });
+  await count(page, '.file', 2);
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual((await page.locator('.file-line').allInnerTexts()).map(flat), ['seongsu-crowd.png 47.2 kB', 'crowd.csv 61 B']);
+  const link = page.locator('.file-name').first();
+  assert.equal(await link.getAttribute('href'), `/api/sessions/${id}/files/seongsu-crowd.png`);
+  assert.notEqual(await link.getAttribute('download'), null);
+  await page.waitForFunction(() => document.querySelector('.file-preview img')?.naturalWidth > 0);
+  assert.equal(await page.locator('.file-preview').count(), 1, 'only the picture has a preview');
+  assert.match(await page.locator('.panel').innerText(), /Only files saved to \/mnt\/outputs are kept/);
+  assert.match(await page.locator('.panel').innerText(), /Web search requests are processed in Tokyo \(ap-northeast-1\)\./);
+
+  await page.locator('.skill-name', { hasText: '/seoul-chart' }).click();
+  assert.equal(await box(page).inputValue(), '/seoul-chart ');
+  assert.equal(await box(page).evaluate((input) => input === document.activeElement), true);
+});
+
+browserTest('language and theme are kept after a reload', async (t) => {
+  const { fast } = env;
+  const { page } = await openPage(t, fast, { colorScheme: 'dark' });
+  const look = () => page.evaluate(() => ({ lang: document.documentElement.lang, theme: document.documentElement.dataset.theme ?? null, background: getComputedStyle(document.body).backgroundColor }));
+  const dark = await look();
+  assert.equal(dark.lang, 'en');
+
+  await page.locator('.setting-option', { hasText: '한국어' }).click();
+  await page.locator('.setting-option', { hasText: '라이트' }).click();
+  const light = await look();
+  assert.equal(light.lang, 'ko');
+  assert.equal(light.theme, 'light');
+  assert.notEqual(light.background, dark.background);
+  assert.equal(flat(await page.locator('.new-session').innerText()), '+ 새 세션');
+  assert.equal(await page.locator('.mode-switch').innerText(), '권한 확인');
+
+  await page.reload();
+  await box(page).waitFor();
+  assert.deepEqual(await look(), light);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), ['cmad.settings']);
+});
+
+browserTest('delete asks in place, esc cancels, and delete removes the session', async (t) => {
+  const { fast } = env;
+  const [other, open] = [await fast.prepared(1, 'auto'), await fast.prepared(1, 'auto')];
+  const { page } = await openPage(t, fast, { path: `/#/s/${open}` });
+  await count(page, '.row.agent', 1);
+  const item = (id) => page.locator('.session-item', { has: page.locator(`.session-link[href="#/s/${id}"]`) });
+  const asking = page.locator('.session-item.is-asking');
+
+  await item(other).hover();
+  await item(other).locator('.session-delete').click();
+  assert.equal(flat(await asking.innerText()), `${MESSAGES[0]} Delete this session? Delete Cancel`);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cancel');
+  await page.keyboard.press('Escape');
+  await asking.waitFor({ state: 'detached' });
+  assert.equal(await item(other).count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('session-delete')), true);
+
+  const listed = () => page.locator('.session-item').count();
+  const before = await listed();
+  await item(other).locator('.session-delete').click();
+  await asking.locator('.is-danger').click();
+  await until(async () => (await listed()) === before - 1, 'one session less in the list');
+  assert.equal(await item(other).count(), 0);
+  assert.equal(await asking.count(), 0);
+  assert.equal((await fast.call('GET', `/api/sessions/${other}`)).status, 404);
+  assert.equal(sessionOf(page), open, 'the open session stays open');
+  assert.equal(await page.locator('.transcript .row').count(), 2);
+
+  // deleting the open session leads back to the start
+  await item(open).hover();
+  await item(open).locator('.session-delete').click();
+  await asking.locator('.is-danger').click();
+  await until(async () => (await listed()) === before - 2, 'two sessions less in the list');
+  await page.waitForFunction(() => !location.hash.startsWith('#/s/') && document.querySelectorAll('.transcript .row').length === 0);
+  assert.equal(await item(open).count(), 0);
+  assert.equal(await page.locator('.banner.is-error').count(), 0);
+  assert.equal((await fast.call('GET', `/api/sessions/${open}`)).status, 404);
+});
+
+browserTest('the service worker serves the app shell and leaves /api/* to the network', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(1, 'auto');
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}` });
+  await count(page, '.row.agent', 1);
+  // the first visit is taken over by the worker without a reload
+  await until(() => page.evaluate(() => navigator.serviceWorker.controller !== null), 'a controlling service worker');
+  assert.equal(await page.locator('.update').count(), 0, 'a first visit is not an update');
+
+  const served = [];
+  page.on('response', (response) => served.push([new URL(response.url()).pathname, response.fromServiceWorker()]));
+  await page.reload();
+  await count(page, '.row.agent', 1);
+  await until(() => served.some(([path]) => path.endsWith('/stream')), 'the stream request');
+  const from = (test) => served.filter(([path]) => test(path)).map(([, worker]) => worker);
+  assert.deepEqual(from((path) => path === '/'), [true]);
+  assert.ok(from((path) => path.startsWith('/assets/')).length >= 2);
+  assert.ok(from((path) => path.startsWith('/assets/')).every(Boolean));
+  assert.ok(from((path) => path.startsWith('/api/')).length >= 4);
+  assert.ok(from((path) => path.startsWith('/api/')).every((worker) => worker === false));
+
+  const cached = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const paths = [];
+    for (const name of names) for (const request of await (await caches.open(name)).keys()) paths.push(new URL(request.url).pathname);
+    return { names, paths };
+  });
+  assert.equal(cached.names.length, 1);
+  assert.match(cached.names[0], /^cmad-[0-9a-f]{12}$/);
+  assert.ok(cached.paths.includes('/'));
+  assert.deepEqual(cached.paths.filter((path) => !(path === '/' || path.startsWith('/assets/') || path.startsWith('/icons/'))), []);
+
+  const manifest = await page.evaluate(async () => {
+    const response = await fetch(document.querySelector('link[rel="manifest"]').href);
+    return { status: response.status, type: response.headers.get('content-type'), cache: response.headers.get('cache-control'), body: await response.json() };
+  });
+  assert.equal(manifest.status, 200);
+  assert.match(manifest.type, /^application\/manifest\+json/);
+  assert.equal(manifest.cache, 'no-cache');
+  assert.equal(manifest.body.display, 'standalone');
+  assert.equal(manifest.body.name, 'CMA Desk');
+});

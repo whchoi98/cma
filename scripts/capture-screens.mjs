@@ -78,6 +78,8 @@ try {
   await session('auto', ['부동산 실거래가 추세를 보고서로 만들어줘']);
   await session('auto', ['강남역 2호선 도착 정보를 알려줘']);
   await session('auto', ['서울숲 주변 미세먼지를 알려줘', '주말 날씨도 알려줘']);
+  // stops at the permission question of its fourth turn, and is left there
+  const asking = await session('ask', ['성수동 주말 나들이 계획을 도와줘', '이번 주말 성수동 혼잡도를 알려줘', '성수동에서 이번 주말에 열리는 팝업 행사를 찾아줘', '혼잡도 예측을 차트로 만들어줘']);
   const all = await session('auto', ['무엇을 할 수 있어?', '이번 주말 성수동 혼잡도를 알려줘', '성수동에서 이번 주말에 열리는 팝업 행사를 찾아줘', '혼잡도 예측을 차트로 만들어줘']);
 
   browser = await chromium.launch();
@@ -104,7 +106,19 @@ try {
         await page.click('.topbar .icon-button');
         await page.waitForTimeout(300);
         await capture('-drawer');
+        await page.click('.scrim', { position: { x: shot.width - 20, y: 400 } }); // beside the drawer
+        await page.waitForTimeout(300);
       }
+
+      // files, skills and MCP: a column on a wide screen, a drawer on a narrow one
+      await page.click('.topbar .icon-button >> nth=1');
+      await page.waitForSelector('.panel', { state: 'visible' });
+      await page.waitForTimeout(300);
+      await capture('-panel');
+
+      await open(asking);
+      await page.waitForSelector('.ask');
+      await capture('-dialog');
       await context.close();
     }
   }

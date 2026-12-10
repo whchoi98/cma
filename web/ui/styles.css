@@ -1084,12 +1084,15 @@ button {
 .md table {
   border-collapse: collapse;
 }
+/* A cell is at least as wide as its longest word, so a date or a number stays on one
+   line; a table that is then too wide scrolls inside .md-table. */
 .md th,
 .md td {
   padding: 0 1ch;
   border: 1px solid var(--rule);
   text-align: left;
   vertical-align: top;
+  overflow-wrap: break-word;
 }
 .md th {
   font-weight: 700;

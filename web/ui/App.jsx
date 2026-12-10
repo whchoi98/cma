@@ -118,6 +118,7 @@ export function App() {
   const prompt = useRef(null);
   const atEnd = useRef(true);
   const carry = useRef(null); // { id, note?, message? } for the session that is about to open
+  const early = useRef(null); // a first message sent before the server said what it offers
   const live = useRef({}); // the latest values, for listeners that are attached once
   live.current = { state, activeId, drawerOpen, panelDrawer, signedIn, cycleMode, deliver, notice };
   if (!gate.current) gate.current = createAnswerGate({ send: (entry) => live.current.deliver(entry) });
@@ -193,6 +194,9 @@ export function App() {
           .catch(() => {}); // the commands still work without the list
       })
       .catch((error) => {
+        // a message that waited for this start goes back into the prompt
+        if (early.current) setDraft(early.current.text);
+        early.current = null;
         // offline the frame comes from the cache and says so; the start is tried again online
         if (error?.code !== 'network' || navigator.onLine !== false) fail(error);
       });
@@ -394,6 +398,17 @@ export function App() {
     }
   }
 
+  // The prompt is on the screen before the server has said which models and modes it
+  // offers. A first message sent in that moment waits here and goes out with the answer.
+  useEffect(() => {
+    if (!config || !early.current) return;
+    const { text, message } = early.current;
+    early.current = null;
+    startSession(model?.key, mode, { message }).then((made) => {
+      if (!made) setDraft(text);
+    });
+  }, [config]);
+
   // A notice for a frame of the stream while the app is in the background: that a
   // permission question waits or that the turn has ended, never what it is about.
   function notice(frame) {
@@ -568,7 +583,8 @@ export function App() {
     const message = parsed?.type === 'skill' ? skillMessage(parsed.name, parsed.args) : text;
     if (!activeId) {
       // the first message opens a session and is sent once that session is on the screen
-      if (!(await startSession(model?.key, mode, { message }))) setDraft(text);
+      if (!config) early.current = { text, message };
+      else if (!(await startSession(model?.key, mode, { message }))) setDraft(text);
       return undefined;
     }
     try {
