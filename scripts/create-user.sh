@@ -6,7 +6,7 @@
 # Run it yourself in a terminal. The password is typed twice and goes to the AWS CLI on
 # standard input (the --password argument below is the path file:///dev/stdin, not the
 # password): it is never a command argument, an exported variable, a file on disk or a line
-# of output. The pool asks for 12 or more characters with upper case, lower case and a digit.
+# of output. The pool asks for 8 or more characters with upper case, lower case and a digit.
 set -u
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/deploy.sh"

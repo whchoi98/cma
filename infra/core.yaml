@@ -342,7 +342,7 @@ Resources:
       AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
       Policies:
         PasswordPolicy:
-          MinimumLength: 12
+          MinimumLength: 8
           RequireLowercase: true
           RequireUppercase: true
           RequireNumbers: true
