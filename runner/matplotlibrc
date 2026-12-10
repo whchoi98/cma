@@ -1,0 +1,6 @@
+# Charts made in a session: Korean labels render with NanumSquareOTF (runner/fonts).
+# NanumGothic (package fonts-nanum) covers the glyphs NanumSquareOTF lacks.
+font.family: NanumSquareOTF, NanumGothic
+axes.unicode_minus: False
+savefig.dpi: 144
+savefig.bbox: tight

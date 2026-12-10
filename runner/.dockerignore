@@ -1,0 +1,4 @@
+.bundle
+.build
+build.sh
+.dockerignore

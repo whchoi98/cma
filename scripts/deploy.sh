@@ -121,6 +121,37 @@ cmd_web_search() {
   deploy_stack "$WEB_SEARCH_STACK" "$CMA_ROOT/infra/web-search.yaml" "$WEB_SEARCH_REGION"
 }
 
+# wait_runtime_ready <runtime-arn>: polls until the runtime is READY (a V2 runtime takes minutes)
+wait_runtime_ready() {
+  local id=${1##*/} status="" i
+  for i in $(seq 1 60); do
+    status=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$id" --query status --output text 2>/dev/null)
+    case "$status" in
+      READY) echo "runtime cma_desk_runner: READY"; return 0 ;;
+      *FAILED*) echo "runtime cma_desk_runner: $status" >&2; return 1 ;;
+    esac
+    sleep 10
+  done
+  echo "runtime cma_desk_runner: still ${status:-unknown} after 10 minutes" >&2
+  return 1
+}
+
+# Builds and pushes the tool runner image, then deploys core with it, which creates the runtime.
+cmd_runner() {
+  local repository image
+  repository=$(stack_output "$CORE_STACK" RunnerRepositoryUri)
+  if [ -z "$repository" ]; then echo "deploy core first: RunnerRepositoryUri is missing" >&2; return 1; fi
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    image=$("$CMA_ROOT/runner/build.sh" "$repository" | tail -1)
+  else
+    image=$("$CMA_ROOT/runner/build.sh" "$repository" --push | tail -1)
+  fi
+  echo "image tag: ${image##*:}"
+  cmd_core "RunnerImageUri=$image"
+  [ "${DRY_RUN:-0}" = 1 ] && return 0
+  wait_runtime_ready "$(stack_output "$CORE_STACK" RuntimeArn)"
+}
+
 cmd_status() {
   printf '%-22s %-16s %s\n' "$CORE_STACK" "$AWS_REGION" "$(stack_status "$CORE_STACK" "$AWS_REGION")"
   printf '%-22s %-16s %s\n' "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION" "$(stack_status "$WEB_SEARCH_STACK" "$WEB_SEARCH_REGION")"
@@ -145,8 +176,9 @@ main() {
   case "$command" in
     core) cmd_core ;;
     web-search) cmd_web_search ;;
+    runner) cmd_runner ;;
     status) cmd_status ;;
-    runner|skills|agent|web|edge|callback)
+    skills|agent|web|edge|callback)
       echo "'$command' is not implemented yet." >&2; exit 2 ;;
     *)
       echo "usage: $0 <core|web-search|runner|skills|agent|web|edge|callback|status> [--dry-run]" >&2; exit 2 ;;
