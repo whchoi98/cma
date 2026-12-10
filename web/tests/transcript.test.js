@@ -127,3 +127,35 @@ test('signed out: Sign in to start and one login link', () => {
   assert.equal(html.match(/<a /g).length, 1);
   assert.match(html, /<a [^>]*href="\/auth\/login"/);
 });
+
+test('the output of a local command sits where it was printed', () => {
+  const events = [running(), event('user.message', { content: text('첫 질문') }), event('agent.message', { content: text('첫 답') }), idle(), event('user.message', { content: text('둘째 질문') })];
+  const notes = [
+    { id: 'n1', at: 2, input: '/status', blocks: [{ type: 'table', rows: [['Model', 'Sonnet 5.5']] }, { type: 'text', text: 'global profile' }] },
+    { id: 'n2', at: 3, input: '/foo', blocks: [{ type: 'text', level: 'error', text: 'Unknown command: /foo' }] },
+  ];
+  const html = render(events, { notes });
+  const shown = textOf(html);
+  const order = ['첫 질문', '첫 답', '/status', 'Sonnet 5.5', 'global profile', '둘째 질문', 'Unknown command: /foo'].map((piece) => shown.indexOf(piece));
+  assert.ok(order.every((position) => position >= 0), String(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(html, /class="note-error"/);
+});
+
+test('a note with a list to pick from shows numbered options and a pointer on the first', () => {
+  const notes = [{ id: 'n1', at: 0, input: '/model', blocks: [{ type: 'text', text: 'Pick' }], picker: { options: [{ value: 'opus', label: 'Opus 5.5' }, { value: 'sonnet', label: 'Sonnet 5.5', note: '(current)' }] } }];
+  const html = render([], { notes });
+  const shown = textOf(html);
+  assert.match(shown, /❯\s*1\. Opus 5\.5/);
+  assert.match(shown, /2\. Sonnet 5\.5 \(current\)/);
+  assert.match(html, /role="listbox"/);
+  assert.equal(html.match(/role="option"/g).length, 2);
+});
+
+test('the key hint of a list stands under its options and goes away with the list', () => {
+  const note = { id: 'n1', at: 0, input: '/resume', blocks: [{ type: 'text', text: 'Pick a session to open' }] };
+  const open = render([], { notes: [{ ...note, picker: { options: [{ value: 'a', label: 'First' }] } }] });
+  assert.match(textOf(open), /1\. First\s*Enter to select, Esc to cancel/);
+  const closed = render([], { notes: [{ ...note, blocks: [...note.blocks, { type: 'text', text: 'Cancelled' }] }] });
+  assert.doesNotMatch(closed, /Enter to select/);
+});

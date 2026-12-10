@@ -319,7 +319,7 @@ button {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 20px 28px;
+  padding: 4px 20px 0;
   font-family: var(--mono);
   font-size: var(--mono-size);
   line-height: var(--line-height);
@@ -492,6 +492,165 @@ button {
   color: var(--dim);
 }
 
+/* ---------- what local commands print ---------- */
+
+.row.local {
+  color: var(--dim);
+}
+.row.local .under-body {
+  color: var(--fg);
+}
+.note-heading {
+  font-weight: 700;
+  color: var(--strong);
+}
+.note-heading:not(:first-child) {
+  margin-top: var(--gap);
+}
+.note-table {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 2ch;
+  margin: 0;
+}
+.note-pair {
+  display: contents;
+}
+.note-table dd {
+  margin: 0;
+  color: var(--dim);
+}
+.note-error {
+  color: var(--err);
+}
+
+.picker {
+  outline: 0;
+}
+.option {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  cursor: pointer;
+}
+.option.is-active {
+  color: var(--ask);
+}
+.picker:focus-visible .option.is-active {
+  font-weight: 700;
+}
+.picker-hint {
+  color: var(--dim);
+}
+
+/* ---------- the prompt ---------- */
+
+/* The prompt follows the last line, as in a terminal, and stays at the bottom edge once
+   the conversation is longer than the window. */
+.dock {
+  position: sticky;
+  bottom: 0;
+  margin-top: var(--gap);
+  padding-bottom: 12px;
+  background: var(--term);
+}
+.prompt-box {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) auto;
+  column-gap: 0;
+  padding: 0.35em 1.5ch;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.prompt-box:focus-within {
+  border-color: var(--dim);
+}
+.prompt-mark {
+  color: var(--dim);
+}
+/* The text area takes the height of its text: a hidden copy of the text in the same grid
+   cell sets the size, so no script writes a height. */
+.grow {
+  display: grid;
+  max-height: 15em;
+  overflow-y: auto;
+}
+.grow::after {
+  content: attr(data-value) " ";
+  visibility: hidden;
+}
+.grow::after,
+.grow > textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grow > textarea {
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  outline: 0;
+  background: none;
+  color: var(--fg);
+}
+.prompt-action {
+  align-self: end;
+  margin-left: 1ch;
+  padding: 0 0.5ch;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.prompt-action:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--raised);
+}
+.prompt-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.prompt-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 2ch;
+  padding: 0 1.5ch;
+  color: var(--dim);
+}
+
+.menu {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 2ch;
+  max-height: 12em;
+  margin: 0;
+  padding: 0 1.5ch;
+  overflow-y: auto;
+  list-style: none;
+  color: var(--dim);
+}
+.menu li {
+  display: contents;
+  cursor: pointer;
+}
+.menu li.is-active > span {
+  color: var(--ask);
+}
+
+/* a text area under 16px makes iOS zoom the page on focus */
+@media (hover: none) and (pointer: coarse) {
+  .prompt-box {
+    font-size: 1rem;
+  }
+}
+
 /* ---------- the agent's text ---------- */
 
 /* Korean breaks between words, as a reader expects; a long address still breaks anywhere */
@@ -627,7 +786,7 @@ button {
     background: var(--scrim);
   }
   .scroll {
-    padding: 4px 12px 24px;
+    padding: 4px 12px 0;
   }
 }
 

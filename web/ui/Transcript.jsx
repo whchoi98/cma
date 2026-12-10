@@ -6,6 +6,7 @@ import { memo, useState } from 'react';
 import { labelParts, previewLines, searchResults } from './format.js';
 import { getLang, t } from './i18n.js';
 import { ExternalLink, Markdown } from './Markdown.jsx';
+import { Picker } from './Picker.jsx';
 
 const SHOWN_LINES = 3;
 const SHOWN_RESULTS = 3;
@@ -175,18 +176,68 @@ const NoticeRow = memo(function NoticeRow({ row }) {
   );
 });
 
-// `lang` is passed down so that rows are drawn again when the language changes.
-export function Transcript({ state, expandAll = false }) {
+function Blocks({ blocks }) {
+  return blocks.map((block, index) => {
+    if (block.type === 'heading') return <div key={index} className="note-heading">{block.text}</div>;
+    if (block.type === 'table') {
+      return (
+        <dl key={index} className="note-table">
+          {block.rows.map(([left, right], position) => (
+            <div key={position} className="note-pair">
+              <dt>{left}</dt>
+              <dd>{right}</dd>
+            </div>
+          ))}
+        </dl>
+      );
+    }
+    return <div key={index} className={block.level === 'error' ? 'note-error' : undefined}>{block.text}</div>;
+  });
+}
+
+// What a local command printed: the command as the user typed it, and its output under `⎿`.
+// It never went to the agent. A note may end in a list to pick from.
+const LocalRow = memo(function LocalRow({ note, onPick, onCancel }) {
+  return (
+    <div className="row local">
+      <span className="gutter" aria-hidden="true">
+        &gt;
+      </span>
+      <div className="body">
+        <div className="local-input">{note.input}</div>
+        <Under>
+          <Blocks blocks={note.blocks} />
+          {note.picker ? <Picker options={note.picker.options} label={note.input} onPick={(option) => onPick(note, option)} onCancel={() => onCancel(note)} /> : null}
+        </Under>
+      </div>
+    </div>
+  );
+});
+
+// `notes` are the outputs of local commands, each placed before the row it was printed at
+// (`at` is the number of rows the conversation had then). `lang` is passed down so that
+// rows are drawn again when the language changes.
+export function Transcript({ state, expandAll = false, notes = [], onPick, onCancel }) {
   const running = state.status === 'running';
   const lang = getLang();
+  const out = [];
+  let next = 0;
+  const local = (limit) => {
+    for (; next < notes.length && notes[next].at <= limit; next += 1) {
+      out.push(<LocalRow key={notes[next].id} note={notes[next]} onPick={onPick} onCancel={onCancel} lang={lang} />);
+    }
+  };
+  state.rows.forEach((row, index) => {
+    local(index);
+    if (row.kind === 'user') out.push(<UserRow key={row.id} row={row} />);
+    else if (row.kind === 'agent') out.push(<AgentRow key={row.id} row={row} />);
+    else if (row.kind === 'tool') out.push(<ToolRow key={row.id} row={row} running={running} expandAll={expandAll} lang={lang} />);
+    else out.push(<NoticeRow key={row.id} row={row} lang={lang} />);
+  });
+  local(Infinity);
   return (
     <div className="transcript" role="log">
-      {state.rows.map((row) => {
-        if (row.kind === 'user') return <UserRow key={row.id} row={row} />;
-        if (row.kind === 'agent') return <AgentRow key={row.id} row={row} />;
-        if (row.kind === 'tool') return <ToolRow key={row.id} row={row} running={running} expandAll={expandAll} lang={lang} />;
-        return <NoticeRow key={row.id} row={row} lang={lang} />;
-      })}
+      {out}
     </div>
   );
 }
