@@ -125,3 +125,71 @@ Result: all checks passed.
 - 요청의 경로와 응답 코드, AWS SDK 호출이 같은 계정의 CloudWatch로 전송된다. 대화 내용은 요청 본문이므로 전송 대상이 아니다.
 - Pod 안에서 `node`를 실행하면 계측 라이브러리의 안내 줄이 먼저 출력된다. `scripts/verify-web.sh`는 자기 결과 줄만 읽는다.
 - 계측을 제외하려면 클러스터의 CloudWatch Observability 설정에서 이 네임스페이스를 제외해야 한다. 공용 설정이므로 클러스터 소유자가 정한다.
+
+## 사용자 화면에서 한 확인
+
+`scripts/verify-live.mjs`의 출력이다. 프로세스 메모리에만 있는 임의 암호로 임시 사용자 둘(`cma-desk-e2e-<임의 6자>`)을 만들어 CloudFront 주소에서 Cognito 로그인 화면으로 로그인했고, 끝난 뒤 그 사용자와 세션을 지웠다. 주소, Cognito 도메인, 사용자 풀 ID는 출력에서 가린다.
+
+```text
+# cma-desk live
+
+Run at 2026-12-10T12:47:48Z.
+
+- [PASS] a new user signs in on the Cognito page and /api/me answers 200: 1.1 s from the first page to the prompt
+- [PASS] the service worker is active and /api/ answers come from the network: the page comes from the worker after a reload, /api/me does not
+- [PASS] Haiku 5.5 with ask permissions: bash asks first, 1 allows it, the result and an answer show: 1 question(s), 1 tool row(s), turn 5.3 s
+- [PASS] the seoul-chart skill makes a PNG that the Files panel lists and downloads: 2 file(s), a PNG of 37114 bytes, turn 47 s
+- [PASS] a stream without messages stays open for 90 seconds through CloudFront: one ready event, no error, still open after 90 s
+- [PASS] another user gets 404 for the first user's session: the session, its events, files, stream and a message all answer 404
+- [PASS] the sessions of the first user are deleted through the app: 2 session(s) deleted
+- [PASS] after signing out /api/me answers 401: back on the sign-in screen
+- [PASS] no temporary user is left in the user pool: 2 created and deleted, 2 session(s) deleted in all
+
+Browser errors seen (9):
+- Failed to load resource: the server responded with a status of 401 ()
+- Failed to load resource: the server responded with a status of 404 ()
+
+Result: all checks passed.
+```
+
+- Haiku 5.5 세션은 `/model haiku`로 만들었다. `ls` 요청에 권한 확인 상자가 나왔고 1번(한 번 허용)을 누른 뒤 결과 줄과 답이 나왔다. 이 호출은 웹 서버가 Pod Identity의 역할로 서명한 것이다.
+- 메시지를 보내지 않은 스트림은 90초 동안 `ready` 한 번을 받고 끊기지 않았다. CloudFront의 origin 응답 대기(60초)보다 길다. 서버가 10초마다 보내는 주석 줄이 연결을 유지한다.
+- `seoul-chart` Skill은 auto mode의 새 세션에서 실행했다. Files 영역에 파일 2개가 나왔고 그중 PNG 하나(37,114바이트)를 내려받아 형식을 확인했다.
+- 브라우저 오류 9건은 로그인 전과 로그아웃 뒤의 `/api/me` 401, 다른 사용자로 확인한 404다. 확인 항목이 의도한 응답이다.
+- 실행 뒤 세션 테이블의 세션 기록은 0건, 사용자 풀의 사용자는 0명이었다. 시연용 사용자는 `scripts/create-user.sh`로 따로 만든다.
+
+확인하지 못한 것은 두 가지다. 앱 설치(PWA)와 실제 알림은 headless Chromium에서 확인할 수 없어 사용자의 기기에서 확인해야 한다.
+
+### 확인 스크립트에서 고친 것
+
+처음 두 번의 실행은 스크립트의 오류로 실패했다. 앱의 결함은 아니었다.
+
+- AWS CLI 2.43.2에서 `--cli-input-json file:///dev/stdin`으로는 암호를 넘길 수 없었다. Node.js가 만든 자식 프로세스에서는 `/dev/stdin`을 열지 못했고(`[Errno 6] No such device or address`), 셸의 파이프에서는 올바른 JSON도 `Invalid JSON received`로 거절됐다. 두 스크립트 모두 `--password file:///dev/stdin`으로 바꿨다. 인자에는 경로만 있고 암호는 표준 입력으로 전달된다.
+- `New session` 버튼은 세션을 바로 만든다. 세션을 만드는 약 1초 동안 보낸 첫 문장은 입력창으로 되돌아온다. 스크립트가 버튼을 누른 직후에 Enter를 눌러 메시지가 전송되지 않았다. 새 세션이 열린 것을 확인한 뒤에 보내도록 고쳤다.
+- 화면이 서버의 설정(`/api/config`)을 받기 전에 입력한 `/model haiku`는 "알 수 없는 모델" 안내로 끝난다. 스크립트는 입력창 아래에 모델 이름이 나온 뒤에 입력한다.
+
+### 실행 중에 있었던 Pod 교체
+
+두 번째 실행 중(12:38:41) Karpenter가 노드를 통합하면서 Pod 하나를 내보냈다(`Evicted pod: Underutilized`). 새 Pod의 웹 서버는 23초 뒤(12:39:04)에 시작됐다. 그 사이 ALB의 5xx 응답과 대상 연결 오류는 CloudWatch 지표에 한 건도 없었다. 공유 클러스터에서는 배포와 무관하게 Pod가 교체된다.
+
+## 배포 후 확인(사용자 화면 확인 뒤)
+
+`scripts/verify-web.sh`를 다시 실행했다(12:49:44). Pod 2개는 2개 영역의 private subnet 노드에서 실행 중이고, 그 subnet의 라우팅 테이블에는 인터넷 게이트웨이로 가는 기본 경로가 없다. 아홉 항목이 모두 통과했다.
+
+```text
+# cma-desk web
+
+Run at 2026-12-10T12:49:44Z.
+
+- [PASS] 2 Pods are Running and ready
+- [PASS] the Pods' nodes use 2 subnet(s) in 2 zone(s); none routes 0.0.0.0/0 to an internet gateway
+- [PASS] ALB cma-desk-icn-private is internal and active
+- [PASS] the ALB covers 4 zones, every zone that has a Pod among them
+- [PASS] ALB security groups are the two named: the CMA Desk group (…1aa2) and the shared backend group (…fdb9)
+- [PASS] 2 of 2 targets are healthy
+- [PASS] listener HTTP:80 default action is a 403 fixed response
+- [PASS] the only forwarding rule requires the header X-Origin-Verify
+- [PASS] a request from a Pod to the ALB gets no answer within 5 seconds
+
+Result: all checks passed.
+```
