@@ -1,8 +1,10 @@
 // Session API routes: the owner check, the daily limit and the calls that drive one CMA session.
+import { pipeline } from 'node:stream/promises';
 import { ASKABLE, MODELS, MODES, modelByKey, toolsForMode } from './modes.js';
 import { kstDay } from './store.js';
 import { publicEvent } from './cma.js';
 import { relayStream } from './stream.js';
+import { safeKey } from './files.js';
 
 const DEFAULT_TITLE = 'New session';
 const MAX_TITLE = 200;
@@ -17,7 +19,7 @@ const cut = (text, max) => Array.from(text).slice(0, max).join('');
 // CMA answers 400 to a tools update while the session runs.
 const isRunningRefusal = (error) => error?.name === 'CmaError' && error.code === 'invalid' && /session is running/i.test(error.message);
 
-export function registerSessionRoutes(router, { config, store, cma, now = Date.now, log }) {
+export function registerSessionRoutes(router, { config, store, cma, files, now = Date.now, log }) {
   // Every route of one session starts here: a session that is not the caller's answers 404
   // before any call to CMA.
   const owned = (handler) => async (ctx) => {
@@ -145,6 +147,42 @@ export function registerSessionRoutes(router, { config, store, cma, now = Date.n
     await store.updateSession(ctx.user.sub, record.id, { mode, toolsDirty: false });
     return ctx.json(200, { mode });
   }));
+
+  if (files) {
+    // S3 trouble is the server's, not the user's
+    const failed = (ctx, record, error) => {
+      log?.warn('s3_error', { session: record.id, error });
+      return ctx.error('upstream_error');
+    };
+
+    router.get('/api/sessions/:id/files', owned(async (ctx, record) => {
+      let list;
+      try {
+        list = await files.list(record.id);
+      } catch (error) {
+        return failed(ctx, record, error);
+      }
+      return ctx.json(200, { files: list });
+    }));
+
+    router.get('/api/sessions/:id/files/*', owned(async (ctx, record) => {
+      const path = ctx.params['*'];
+      if (!safeKey(record.id, path)) return ctx.error('invalid_request');
+      let file;
+      try {
+        file = await files.open(record.id, path);
+      } catch (error) {
+        return failed(ctx, record, error);
+      }
+      if (!file) return ctx.error('not_found');
+      const headers = { 'Content-Type': file.contentType, 'Content-Disposition': file.disposition };
+      if (Number.isFinite(file.size)) headers['Content-Length'] = file.size;
+      ctx.res.writeHead(200, headers);
+      // a client that leaves, or S3 failing halfway, ends the response: both streams are destroyed
+      await pipeline(file.body, ctx.res).catch(() => {});
+      return undefined;
+    }));
+  }
 
   router.delete('/api/sessions/:id', owned(async (ctx, record) => {
     await cma.deleteSession(record.id);

@@ -35,12 +35,12 @@ export function fakeCma(script = {}) {
   };
 }
 
-export async function start(t, { config = {}, stream, cma = fakeCma(stream ? { stream } : {}), store = createMemoryStore() } = {}) {
+export async function start(t, { config = {}, stream, cma = fakeCma(stream ? { stream } : {}), store = createMemoryStore(), files = null, skills = null } = {}) {
   const logs = [];
   const server = createServer({
     config: { ...baseConfig, ...config },
     auth: { userFromRequest: (req) => { const m = /u=(\w+)/.exec(req.headers.cookie ?? ''); return m ? { sub: m[1], username: m[1] } : null; } },
-    store, cma, files: null, skills: null,
+    store, cma, files, skills,
     log: { info: () => {}, warn: (...a) => logs.push(a), error: (...a) => logs.push(a) },
     staticDir: mkdtempSync(join(tmpdir(), 'cma-s-')),
     now: () => T0,

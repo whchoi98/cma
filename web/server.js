@@ -180,7 +180,19 @@ export function createServer({ config, auth, store, cma, files, skills, log, sta
   };
 
   router.get('/api/me', async (ctx) => ctx.json(200, { sub: ctx.user.sub, username: ctx.user.username }));
-  if (store && cma) registerSessionRoutes(router, { config, store, cma, now, log });
+  if (store && cma) registerSessionRoutes(router, { config, store, cma, files, now, log });
+  if (skills) {
+    router.get('/api/skills', async (ctx) => {
+      let list;
+      try {
+        list = await skills.list();
+      } catch (error) {
+        log.warn('s3_error', { path: ctx.pathname, error });
+        return ctx.error('upstream_error');
+      }
+      return ctx.json(200, { skills: list });
+    });
+  }
   // extra routes: tests
   if (routes) routes(router, { config, auth, store, cma, files, skills, log });
 
