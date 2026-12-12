@@ -108,4 +108,4 @@ CMA_UI_PLAYWRIGHT=<playwright 또는 playwright-core 패키지 폴더> npm run t
 - Cognito 로그인과 로그아웃
 - 실제 알림 한 건. headless Chromium은 알림 권한을 허용해도 `denied`로 보고해서, 권한 값을 대신 설정하고 앱이 service worker에 요청한 내용만 확인했다.
 - 휴대폰에서 키보드가 올라올 때의 화면 높이
-- 2026-12-12에 더한 화면: 실제 에이전트의 `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` 호출과 계획 모드 전환, 그림 한 장을 붙인 메시지, 파일 하나를 올려 에이전트가 `/mnt/outputs/uploads/`에서 읽는지. `scripts/deploy.sh core`(업로드 권한), `agent`(도구와 시스템 프롬프트), `web`을 실행한 뒤에 확인한다
+- 2026-12-12에 더한 화면: 실제 에이전트의 `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` 호출과 계획 모드 전환, 그림 한 장을 붙인 메시지, 파일 하나를 올려 에이전트가 `/mnt/outputs/uploads/`에서 읽는지. `scripts/deploy.sh core`(업로드 권한), `agent`(도구와 시스템 프롬프트), `web`을 실행한 뒤에 확인한다. 2026-12-12에 배포하고 `scripts/verify-live.mjs`로 확인했다. 결과와 그때 찾아서 고친 결함 두 가지는 `docs/verification/deploy.md`의 "기능 추가 뒤의 배포와 확인"에 있다

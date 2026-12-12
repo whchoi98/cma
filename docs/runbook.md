@@ -91,12 +91,15 @@ node scripts/smoke.mjs
 
 ```bash
 git commit ...                     # web/의 변경을 커밋해야 web 단계가 배포한다
-scripts/deploy.sh core --dry-run   # 변경 세트에 웹 서버 역할의 정책만 있는지 본다
+scripts/deploy.sh core --dry-run   # 변경 세트에 WebRole과 WebIdentity의 Modify만 있는지 본다
 scripts/deploy.sh core             # 1. 웹 서버 역할이 outputs/<세션>/uploads/에 쓸 권한
 scripts/deploy.sh agent            # 2. 도구와 시스템 프롬프트
 scripts/deploy.sh web              # 3. 웹 서버와 화면
 scripts/verify-web.sh && scripts/verify-edge.sh
+CMA_UI_PLAYWRIGHT=<playwright-core 폴더> node scripts/verify-live.mjs   # 새 화면을 로그인한 사용자로 확인
 ```
+
+변경 세트에는 `WebRole`과 `WebIdentity` 두 줄이 `Modify`로 나온다. `WebIdentity`는 역할의 ARN을 참조해서 함께 나오는 것이고 교체되지 않는다. 다른 자원이 나오거나 `(replacement)` 표시가 있으면 적용하지 않고 템플릿의 차이를 먼저 본다.
 
 `core`가 먼저여야 새 웹 서버의 파일 올리기가 실패하지 않는다. 권한 없이 웹 서버만 배포하면 올리기 요청이 S3에서 거절되어 화면에 첨부 실패 안내가 나온다. 그림 첨부는 S3를 쓰지 않으므로 영향이 없다.
 

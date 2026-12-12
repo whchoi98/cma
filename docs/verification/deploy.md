@@ -289,3 +289,84 @@ CloudFront가 보내는 `X-Origin-Verify` 값을 서비스 중에 교체하는 �
 두 세션은 CPU 2개와 메모리 약 8 GB를 각각 보고 사용자 `nobody`로 실행한다. 2번의 가동 시간이 1번보다 짧으므로 두 세션의 시계가 다르다. 새 세션의 가동 시간이 110초쯤에서 시작하는 것은 V2 런타임이 준비해 둔 snapshot에서 microVM을 복원하기 때문으로 추정한다.
 
 확인하지 않은 것: B의 컨테이너에서 S3 API로 A의 `outputs/<세션 ID>/`를 직접 읽는 시도는 하지 않았다. mount된 폴더로만 확인했다. 이 접근은 tool runner 역할의 정책이 세션 ID(`aws:AgentCoreRuntimeSourceSid`)로 막도록 되어 있다.
+
+## 기능 추가 뒤의 배포와 확인 (2026-12-12)
+
+할 일 목록, 질문, 계획 모드, 첨부, 새 명령을 더한 커밋(`afc02eb`)을 `core`, `agent`, `web` 순서로 배포하고 배포된 화면에서 확인했다. 확인하면서 찾은 결함 두 가지를 고쳐 `web`을 두 번 더 배포했다.
+
+### 배포
+
+| 단계 | 한 일 | 결과 |
+| --- | --- | --- |
+| `core` | 웹 서버 역할에 세션별 업로드 폴더(`outputs/<세션 ID>/uploads/`)의 `s3:PutObject` 문장 하나를 더했다. 변경 세트에는 `WebRole`과 `WebIdentity`가 `Modify`로 나왔고 교체되는 자원은 없었다. | 09:56(UTC)에 갱신을 시작해 `UPDATE_COMPLETE` |
+| `agent` | 에이전트 `cma-desk`의 정의에 화면이 답하는 도구 셋과 시스템 프롬프트의 사용 규칙을 반영했다. | 에이전트 버전 2 |
+| `web` | 이미지 `afc02eb`, `4a270d7`, `aeacc18`을 차례로 배포했다. 뒤의 둘은 아래 결함을 고친 커밋이다. | 세 번 모두 롤아웃이 끝났다. 첫 배포와 마지막 배포 뒤에 `scripts/verify-web.sh`와 `scripts/verify-edge.sh`를 실행했고 모든 항목이 통과했다 |
+
+### 업로드 권한
+
+`aws iam simulate-principal-policy`로 웹 서버 역할의 정책을 데이터 버킷의 경로별로 확인했다. 쓰기는 세션의 업로드 폴더에만 허용된다.
+
+| 동작 | 버킷 안의 경로 | 결과 |
+| --- | --- | --- |
+| `s3:PutObject` | `outputs/<세션 ID>/uploads/notes.txt` | `allowed` |
+| `s3:PutObject` | `outputs/<세션 ID>/chart.png` | `implicitDeny` |
+| `s3:PutObject` | `skills/seoul-chart/SKILL.md` | `implicitDeny` |
+| `s3:PutObject` | `uploads/notes.txt` | `implicitDeny` |
+| `s3:DeleteObject` | `outputs/<세션 ID>/uploads/notes.txt` | `implicitDeny` |
+| `s3:GetObject` | `outputs/<세션 ID>/chart.png` | `allowed` |
+
+배포된 화면에서 올린 파일을 에이전트가 읽는 것은 아래 실행의 일곱째 항목이 확인한다. 이 업로드는 Pod Identity의 역할로 서명한 요청이다.
+
+### 사용자 화면에서 한 확인
+
+`scripts/verify-live.mjs`에 항목 네 개를 더해 13개로 실행했다. 더한 항목은 `TodoWrite`, 그림과 올린 파일, `AskUserQuestion`, 계획 모드이고 각각 새 Sonnet 5.5 세션에서 실행한다. 아래는 마지막 배포(`aeacc18`) 뒤의 출력이다.
+
+```text
+# cma-desk live
+
+Run at 2026-12-12T11:16:38Z.
+
+- [PASS] a new user signs in on the Cognito page and /api/me answers 200: 1.6 s from the first page to the prompt
+- [PASS] the service worker is active and /api/ answers come from the network: the page comes from the worker after a reload, /api/me does not
+- [PASS] Haiku 5.5 with ask permissions: bash asks first, 1 allows it, the result and an answer show: 1 question(s), 1 tool row(s), turn 5.8 s
+- [PASS] the seoul-chart skill makes a PNG that the Files panel lists and downloads: 2 file(s), a PNG of 37188 bytes, turn 56 s
+- [PASS] a stream without messages stays open for 90 seconds through CloudFront: one ready event, no error, still open after 90 s
+- [PASS] TodoWrite is answered by the page: the task list shows and nothing is asked: 4 call(s), each answered once, 3 of 3 tasks done in the last list, turn 14.4 s
+- [PASS] a picture goes with the message and the agent reads an uploaded file at /mnt/outputs/uploads: the code from the file and the colour are in the answer, turn 5.9 s
+- [PASS] AskUserQuestion opens a question box and the chosen option reaches the agent: 4 options with the typed one, option 2 chosen and named in the answer, turn 6.0 s
+- [PASS] plan mode: no bash, write or edit call before the plan is approved, and the file is written after: 0 writing calls before the approval, 1 after, plan-check.txt is in the files, 14.5 s with the approval
+- [PASS] another user gets 404 for the first user's session: the session, its events, files, stream and a message all answer 404
+- [PASS] the sessions of the first user are deleted through the app: 6 session(s) deleted
+- [PASS] after signing out /api/me answers 401: back on the sign-in screen
+- [PASS] no temporary user is left in the user pool: 2 created and deleted, 6 session(s) deleted in all
+
+Browser errors seen (9):
+- Failed to load resource: the server responded with a status of 401 ()
+- Failed to load resource: the server responded with a status of 404 ()
+
+Result: all checks passed.
+```
+
+- `TodoWrite`: auto mode 세션에서 대화상자 없이 목록이 표시됐다. 호출 4건에 결과가 한 번씩 전송됐고 마지막 목록의 3개가 모두 완료였다.
+- 그림과 올린 파일: 64x64 빨간색 PNG를 메시지에 붙이고 임의의 코드가 든 `notes.txt`를 올렸다. 답에 그 코드와 그림의 색이 있었다.
+- `AskUserQuestion`: 선택지 4개(직접 입력 포함)가 표시됐고 2번을 고르자 그 값이 답에 있었다.
+- 계획 모드: 승인 전에 `bash`, `write`, `edit` 호출이 0건이었다. 1번(auto mode로 진행)을 누른 뒤 쓰기 호출 1건이 허용됐고 `plan-check.txt`가 세션의 파일 목록에 나왔다. 거절된 호출은 없었고 서버가 보낸 진행 지시는 사용자의 줄로 표시되지 않았다.
+- 실행 뒤 임시 사용자 둘과 세션 6개가 삭제됐다. 확인용 세션이 `outputs/`에 남긴 파일은 버킷의 수명 주기 규칙이 7일 뒤에 지운다.
+
+### 찾아서 고친 결함
+
+이 실행은 네 번째다. 앞의 세 번은 다음 이유로 실패했다.
+
+| 실행 (UTC) | 실패한 항목 | 원인 | 조치 |
+| --- | --- | --- | --- |
+| 10:05 | 그림과 올린 파일, 계획 모드 | 앱의 결함. 두 항목의 메시지가 `/mnt/...` 경로로 시작했고 화면이 이를 알 수 없는 명령으로 안내하며 보내지 않았다. 화면이 업로드한 파일의 경로를 프롬프트 맨 앞에 넣으므로 사용자도 같은 일을 겪는다. | 첫 낱말에 `/`가 한 번 더 있으면 명령으로 보지 않도록 고쳤다(`4a270d7`, `web/ui/commands.js`) |
+| 10:05 | Haiku 5.5의 bash 확인 | 확인 항목의 오류. 빈 `/mnt/workspace`에서 `ls`의 출력이 없어 결과 줄에 출력 영역이 없었다. | 항목이 `echo` 명령을 실행하고 그 출력을 확인하도록 고쳤다 |
+| 10:24, 10:28 | 계획 모드 | 앱의 결함. 승인이 도구 결과로만 전달되면 CMA의 `auto` 정책이 승인 뒤 첫 쓰기 호출을 거절했다. | 승인 결과 뒤에 진행 지시를 `user.message`로 보내도록 고쳤다(`aeacc18`). 테스트 결과는 `docs/verification/custom-tools.md`의 21번, 결정은 `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`에 있다 |
+
+두 결함 모두 샘플 모드의 브라우저 테스트가 찾지 못했다. 첫째는 테스트의 메시지 가운데 경로로 시작하는 것이 없었기 때문이고 둘째는 CMA의 정책 판단이 샘플 이벤트에 없기 때문이다. 첫째는 경로로 시작하는 메시지의 브라우저 테스트를 더했고 둘째는 `scripts/verify-live.mjs`의 계획 모드 항목이 배포 뒤에 확인한다.
+
+### 확인하지 않은 것
+
+- ask나 bypass 모드로 승인한 계획. 화면 확인은 auto mode로만 했다.
+- GIF와 WebP 이미지, 10 MiB에 가까운 파일의 업로드.
+- 앱 설치(PWA), 실제 알림, 휴대폰에서 키보드가 올라올 때의 화면 높이. headless Chromium으로는 확인할 수 없다.
