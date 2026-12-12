@@ -34,7 +34,7 @@ The web server is the only API of the app: a Node.js `node:http` server that ser
 - CMA does not replay past events on a new stream. The relay sends `ready` once the CMA stream is open, and the screen then reads the event list (`GET /api/sessions/:id/events`) before it applies the frames of the stream.
 - Errors leave the server as a fixed set of codes (`ERROR_STATUS` in `web/server.js`). A 401 or 403 from CMA becomes `upstream_error`, and a 12-digit number in a CMA error message is replaced before the message is logged. The session object names the runtime and the role, so only its status is returned.
 - A request that changes state (POST, PUT, DELETE) must carry the header `X-CMA-Desk: 1`, and when the browser sends `Origin` the value must be the origin of the app. A form on another site cannot set the header.
-- The server writes what the agent reads. The screen sends only the user's choice for a custom tool (`POST /api/sessions/:id/custom`), and `customResult` turns it into the result sentence. Approving a plan is also a change of mode: the tools are updated first and the result is sent after it.
+- The server writes what the agent reads. The screen sends only the user's choice for a custom tool (`POST /api/sessions/:id/custom`), and `customResult` turns it into the result sentence. Approving a plan is also a change of mode: the tools are updated first and the result is sent after it. A go-ahead `user.message` follows the result, because the `auto` policy refuses the first writing call when the approval arrives as a tool result only (ADR-001).
 - An upload is one file per request (`PUT /api/sessions/:id/uploads/:name`), read as bytes, stored as `application/octet-stream` under `outputs/<session id>/uploads/` and nowhere else. The route exists only when the server can write files.
 - The limits are in the code: 256 KiB for a JSON body (2 MiB for a message, which may carry four images), 10 MiB for an upload, 100,000 characters for a message, and a number of new sessions per user and day (`SESSION_DAILY_LIMIT`, default 30, counted by the date in Korean time).
 
@@ -50,7 +50,7 @@ The web server is the only API of the app: a Node.js `node:http` server that ser
 
 ### 5. Cross-references
 - Related modules: [Security](security.md) for the login and the owner boundary, [Frontend](frontend.md) for the caller of this API, [Agent · LLM](agent-llm.md) for the agent behind it, [Infrastructure](infrastructure.md) for the image and the Pods
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md` (why an approved plan is followed by a go-ahead message). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -84,7 +84,7 @@ The web server is the only API of the app: a Node.js `node:http` server that ser
 - CMA는 새 스트림에 지난 이벤트를 다시 보내지 않습니다. 그래서 서버는 CMA 스트림이 열리면 `ready`를 보내고 화면은 그 뒤에 이벤트 목록(`GET /api/sessions/:id/events`)을 읽은 다음 스트림의 이벤트를 적용합니다.
 - 오류는 정해진 코드로만 응답합니다(`web/server.js`의 `ERROR_STATUS`). CMA의 401과 403은 `upstream_error`로 바꾸고 CMA 오류 메시지의 12자리 숫자는 로그에 쓰기 전에 다른 문자열로 바꿉니다. 세션 객체에는 런타임과 역할의 이름이 있으므로 그중 상태만 응답합니다.
 - 상태를 바꾸는 요청(POST, PUT, DELETE)에는 `X-CMA-Desk: 1` 헤더가 있어야 하고 브라우저가 `Origin`을 보내면 그 값이 앱의 origin과 같아야 합니다. 다른 사이트의 form은 이 헤더를 설정할 수 없습니다.
-- 에이전트가 읽는 글은 서버가 씁니다. 화면은 custom tool에 사용자가 고른 것만 보내고(`POST /api/sessions/:id/custom`) `customResult`가 그것을 결과 문장으로 바꿉니다. 계획 승인은 모드 변경이기도 해서 tools를 먼저 갱신하고 결과를 그 뒤에 보냅니다.
+- 에이전트가 읽는 글은 서버가 씁니다. 화면은 custom tool에 사용자가 고른 것만 보내고(`POST /api/sessions/:id/custom`) `customResult`가 그것을 결과 문장으로 바꿉니다. 계획 승인은 모드 변경이기도 해서 tools를 먼저 갱신하고 결과를 그 뒤에 보냅니다. 결과 뒤에는 진행 지시 `user.message`를 보냅니다. 승인이 도구 결과로만 전달되면 `auto` 정책이 첫 쓰기 호출을 거절하기 때문입니다(ADR-001).
 - 업로드는 요청 하나에 파일 하나입니다(`PUT /api/sessions/:id/uploads/:name`). 본문을 바이트로 읽어 `application/octet-stream`으로 `outputs/<세션 ID>/uploads/` 아래에만 저장합니다. 이 경로는 서버가 파일을 쓸 수 있을 때만 등록됩니다.
 - 한도는 코드에 있습니다. JSON 본문은 256 KiB(이미지 넉 장까지 붙일 수 있는 메시지는 2 MiB), 업로드는 10 MiB, 메시지는 100,000자, 새 세션은 사용자마다 하루에 정해진 수(`SESSION_DAILY_LIMIT`, 기본 30, 한국 시간 날짜 기준)까지입니다.
 
@@ -100,5 +100,5 @@ The web server is the only API of the app: a Node.js `node:http` server that ser
 
 ### 5. 상호 참조
 - 관련 모듈: 로그인과 소유자 경계는 [보안](security.md), 이 API를 호출하는 쪽은 [프론트엔드](frontend.md), 이 API가 호출하는 에이전트는 [Agent · LLM](agent-llm.md), 이미지와 Pod는 [인프라](infrastructure.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`(계획 승인 뒤에 진행 지시 메시지를 보내는 이유). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

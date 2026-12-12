@@ -108,7 +108,8 @@ const HANDLERS = {
     draft.context = { input: count(used.input_tokens), cacheRead: count(used.cache_read_input_tokens), cacheWrite: count(used.cache_creation_input_tokens), output: count(used.output_tokens) };
   },
   'user.message'(draft, event) {
-    const { text, images, bash } = userParts(event);
+    const { text, images, bash, hidden } = userParts(event);
+    if (hidden) return;
     const row = { kind: 'user', id: event.id, text };
     if (images > 0) row.images = images;
     if (bash) row.bash = true;

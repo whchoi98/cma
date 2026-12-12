@@ -56,7 +56,7 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 
 ### 5. Cross-references
 - Related modules: [Frontend](frontend.md) for the state and the connection behind the screen, [Security](security.md) for the content security policy and the file rules
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: none for this layer. The reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -112,5 +112,5 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 
 ### 5. 상호 참조
 - 관련 모듈: 화면의 상태 관리와 스트림 연결은 [프론트엔드](frontend.md), Content Security Policy와 파일 규칙은 [보안](security.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: 이 계층의 ADR은 없습니다. 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

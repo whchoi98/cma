@@ -345,6 +345,10 @@ POST /api/sessions/:id/custom
 
 `mode`는 이 요청 뒤의 세션 권한 모드다. 계획을 승인하면 서버가 세션의 도구 정책을 `answer.mode`로 바꾼 뒤에 결과를 보낸다. 그래서 에이전트가 승인 결과를 읽을 때 `bash`, `write`, `edit` 도구가 다시 켜져 있다. 값이 맞지 않으면 `400 invalid_request`로 답한다.
 
+계획을 승인한 요청에서는 서버가 결과 바로 뒤에 `user.message` 이벤트를 하나 더 보낸다. 내용은 서버에 고정된 안내 블록 하나(`web/tools.js`의 `PLAN_GO_AHEAD`)이고 계획대로 진행하라는 사용자의 뜻을 전한다. 승인 결과는 에이전트에게 도구를 호출하지 말고 짧은 한 줄로 턴을 끝내라고 알리므로 작업은 이 메시지에서 시작한다. 이 메시지는 이벤트 목록(`GET /api/sessions/:id/events`)에 `user.message`로 남고 화면은 사용자의 글로 표시하지 않는다.
+
+결과는 보냈는데 이 메시지를 보내지 못하면 `502 upstream_error`로 답한다. 이때 서버는 사용자의 다음 메시지에 계획 모드가 꺼졌다는 안내 블록을 붙인다. 두 번에 나눠 보내는 이유는 `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`에 있다.
+
 #### Answer Permission Question
 ```http
 POST /api/sessions/:id/confirm

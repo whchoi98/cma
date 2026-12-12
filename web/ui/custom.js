@@ -6,6 +6,9 @@
 export const TODO = 'TodoWrite';
 export const QUESTION = 'AskUserQuestion';
 export const PLAN = 'ExitPlanMode';
+// The message the server sends for the user after an approved plan (web/tools.js,
+// PLAN_GO_AHEAD): the screen shows the approval under the plan and no row for it.
+export const GO_AHEAD = '<system-reminder>\nThe user approved the plan in the page. Plan mode is off: the user wants the plan carried out now, with the commands and file changes it needs.\n</system-reminder>';
 
 const MAX_TODOS = 50;
 const MAX_QUESTIONS = 4;

@@ -81,7 +81,7 @@ CMA Desk는 Claude Managed Agents for Amazon Bedrock(CMA) 에이전트를 Seoul 
 
 - `CLAUDE.md`에서 프로젝트의 배경과 규칙을 읽는다
 - `docs/architecture.md`에서 시스템 구성과 요청 흐름을 읽는다
-- `docs/decisions/`에서 아키텍처 결정 기록(ADR)을 본다. 아직 기록한 ADR은 없고 양식(`docs/decisions/.template.md`)만 있다. 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있다
+- `docs/decisions/`에서 아키텍처 결정 기록(ADR)을 본다. 첫 기록은 `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`이고 새 기록은 양식(`docs/decisions/.template.md`)으로 쓴다. 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있다
 - 계층별 구현 참조는 `docs/reference/INDEX.md`에서 시작한다
 
 ## Development Workflow

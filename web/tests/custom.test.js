@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CUSTOM_TOOL_NAMES, PLAN_REMINDER, customResult } from '../tools.js';
-import { PLAN, QUESTION, TODO, activeTodo, answerBody, autoAnswers, needsUser, parseAnswers, planBody, planChoices, planOutcome, questionsOf, todoCounts, todosOf, waitsForUser } from '../ui/custom.js';
+import { CUSTOM_TOOL_NAMES, PLAN_GO_AHEAD, PLAN_REMINDER, customResult, planGoAhead } from '../tools.js';
+import { GO_AHEAD, PLAN, QUESTION, TODO, activeTodo, answerBody, autoAnswers, needsUser, parseAnswers, planBody, planChoices, planOutcome, questionsOf, todoCounts, todosOf, waitsForUser } from '../ui/custom.js';
 import { fromEvents, initialState, reduce } from '../ui/state.js';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -12,6 +12,14 @@ const upTo = (events, type) => events.slice(0, events.findIndex((event) => event
 
 test('the screen knows the custom tools by the names the server gives them', () => {
   assert.deepEqual([TODO, QUESTION, PLAN], CUSTOM_TOOL_NAMES);
+});
+
+test('the go-ahead the server sends after an approved plan is not a row of the user', () => {
+  assert.equal(GO_AHEAD, PLAN_GO_AHEAD);
+  assert.deepEqual(reduce(initialState(), { id: 'u1', ...planGoAhead() }).rows, []);
+  // the same words after the user's own text are the user's message
+  const typed = reduce(initialState(), { id: 'u2', type: 'user.message', content: [{ type: 'text', text: '진행' }, { type: 'text', text: PLAN_GO_AHEAD }] }).rows;
+  assert.deepEqual(typed, [{ kind: 'user', id: 'u2', text: '진행' }]);
 });
 
 test('todosOf keeps well-formed tasks and repairs the rest', () => {

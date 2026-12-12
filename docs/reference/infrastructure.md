@@ -45,7 +45,7 @@ Two container images and one Kubernetes manifest make up the runtime. The web se
 
 ### 5. Cross-references
 - Related modules: [IaC](iac.md) for the stacks around the cluster, [Security](security.md) for the entry path and the roles, [API](api.md) for the server inside the web image, [Agent · LLM](agent-llm.md) for what runs in the tool runner
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: none for this layer. The reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`, `docs/runbooks/deploy-production.md`
 
 ---
@@ -90,5 +90,5 @@ Two container images and one Kubernetes manifest make up the runtime. The web se
 
 ### 5. 상호 참조
 - 관련 모듈: 클러스터 밖의 자원을 정의하는 스택은 [IaC](iac.md), 진입 경로와 역할은 [보안](security.md), 웹 이미지 안의 서버는 [API](api.md), tool runner에서 실행되는 것은 [Agent · LLM](agent-llm.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: 이 계층의 ADR은 없습니다. 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`, `docs/runbooks/deploy-production.md`

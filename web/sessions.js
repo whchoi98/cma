@@ -5,7 +5,7 @@ import { kstDay } from './store.js';
 import { publicEvent } from './cma.js';
 import { relayStream } from './stream.js';
 import { safeKey, uploadKey } from './files.js';
-import { CUSTOM_TOOL_NAMES, PLAN_TOOL, customResult, messageContent } from './tools.js';
+import { CUSTOM_TOOL_NAMES, PLAN_TOOL, customResult, messageContent, planGoAhead } from './tools.js';
 
 const DEFAULT_TITLE = 'New session';
 const MAX_TITLE = 200;
@@ -155,7 +155,8 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
     if (!result) return ctx.error('invalid_request');
 
     let { mode } = record;
-    if (name === PLAN_TOOL && answer.approve === true) {
+    const approved = name === PLAN_TOOL && answer.approve === true;
+    if (approved) {
       mode = answer.mode;
       if (mode === 'plan' || !config.allowedModes.includes(mode)) return ctx.error('invalid_request');
       try {
@@ -164,10 +165,21 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
         if (isRunningRefusal(error)) return ctx.error('session_running');
         throw error;
       }
-      // the result says that plan mode is off, so the next message need not
+      // the go-ahead below says that plan mode is off, so the next message need not
       await store.updateSession(ctx.user.sub, record.id, { mode, toolsDirty: false, planTold: false });
     }
     await cma.send(record.id, { type: 'user.custom_tool_result', custom_tool_use_id: toolUseId, ...result });
+    if (approved) {
+      // The auto policy takes the user's word from a message, not from a tool result
+      // (tools.js, PLAN_GO_AHEAD). CMA queues this one behind the agent's short reply.
+      try {
+        await cma.send(record.id, planGoAhead());
+      } catch (error) {
+        // the result is out and the go-ahead is not: the next message of the user says it
+        await store.updateSession(ctx.user.sub, record.id, { planTold: true }).catch((failure) => log?.warn('record_update_failed', { session: record.id, error: failure }));
+        throw error;
+      }
+    }
     return ctx.json(202, { mode });
   }));
 

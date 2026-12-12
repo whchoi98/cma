@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { STREAM_READY } from '../cma.js';
 import { createSampleCma, createSampleDependencies, loadSampleScript } from '../sample.js';
 import { toolsForMode } from '../modes.js';
-import { CUSTOM_TOOL_NAMES, customResult, messageContent } from '../tools.js';
+import { CUSTOM_TOOL_NAMES, customResult, messageContent, planGoAhead } from '../tools.js';
 
 const script = loadSampleScript();
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -153,6 +153,13 @@ test('a session in plan mode replays the plan turn; an approved plan goes on to 
   assert.equal(write.name, 'write');
   assert.equal(write.evaluated_permission, 'allow');
   ended(frames);
+  // the go-ahead the web app sends after the result joins the history and starts no turn
+  const before = (await s.cma.listEvents(s.id)).length;
+  await s.cma.send(s.id, planGoAhead());
+  const events = await s.cma.listEvents(s.id);
+  assert.equal(events.length, before + 1);
+  assert.deepEqual(events.at(-1).content, planGoAhead().content);
+  assert.equal((await s.cma.getSession(s.id)).status, 'idle');
   // out of plan mode the same words are an ordinary message
   assert.equal(of(await s.say('성수동 주말 나들이 보고서를 만들어줘'), 'agent.custom_tool_use').length, 0);
 });

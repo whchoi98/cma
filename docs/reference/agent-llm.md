@@ -19,7 +19,7 @@ One CMA agent named `cma-desk` answers every session. Its definition (system pro
 | System prompt | `agent/system-prompt.md` | The Korean prompt: answer style, when to use Seoul data and web search, source links, the Skills under `/mnt/skills`, where to save files, and how to use the task list, questions, plan mode and attachments. |
 | Agent sync | `agent/sync.mjs` | Creates the agent once and updates it afterwards. The agent ID is kept in the SSM parameter `/cma-desk/agent-id`. |
 | Models and modes | `web/modes.js` | The three models, the four permission modes and `toolsForMode`. The web server and the agent definition both read this table. |
-| Custom tools | `web/tools.js` | The three tools the screen answers (`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`), the reminder blocks the server adds to a message (plan mode, bash mode) and the result sentences the agent reads. |
+| Custom tools | `web/tools.js` | The three tools the screen answers (`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`), the reminder blocks the server adds to a message (plan mode, bash mode), the go-ahead message it sends after an approved plan and the result sentences the agent reads. |
 | CMA client | `web/cma.js` | Creates a session with its model and tools, the runtime as its environment and the output folder mounted at `/mnt/outputs`; sends events; streams with partial text of `agent.message`. |
 | Briefing Skill | `skills/seoul-briefing/` | A short briefing on a place or a station in Seoul from weather, air quality, crowding and subway arrival data. |
 | Chart Skill | `skills/seoul-chart/` | Saves a queried table as CSV, aggregates it with Python and writes a PNG chart to `/mnt/outputs`. |
@@ -34,7 +34,7 @@ One CMA agent named `cma-desk` answers every session. Its definition (system pro
 - The model IDs are the three global inference profiles: `global.anthropic.claude-opus-5-5`, `global.anthropic.claude-sonnet-5-5` (default) and `global.anthropic.claude-haiku-5-5`. They are kept in one table in `web/modes.js`. With a global profile a request may be processed outside Seoul.
 - One agent, with overrides per session. The agent is created once and its ID is stored in SSM. A session names it with `agent_with_overrides` and sets its own model and `tools`. The execution role is fixed when the agent is created, so a different role needs a new agent.
 - A permission mode is a set of tool policies. `toolsForMode` gives `bash`, `write`, `edit` and the `web` MCP server the policy `always_ask`, `auto` or `always_allow` for the mode, while the other built-in tools and the `seoul` MCP server are always allowed. "Don't ask again" adds the tool to the `allowTools` of the session. CMA refuses a tools update while a session runs, so the server applies it before the next message.
-- Plan mode turns `bash`, `write` and `edit` off (`enabled: false`) instead of asking about them. The agent learns of the mode from a `<system-reminder>` block the server adds to each message sent in it, researches with the tools that are left and presents a plan with `ExitPlanMode`. When the user approves, the server first updates the tools to the mode the user picked and then sends the approval, so the writing tools are back when the agent reads it.
+- Plan mode turns `bash`, `write` and `edit` off (`enabled: false`) instead of asking about them. The agent learns of the mode from a `<system-reminder>` block the server adds to each message sent in it, researches with the tools that are left and presents a plan with `ExitPlanMode`. When the user approves, the server first updates the tools to the mode the user picked and then sends the approval, so the writing tools are back when the agent reads it. The approval tells the agent to end its turn with one short line, and the server sends the go-ahead as a `user.message` right after it. The `auto` policy takes the user's word from a message and refuses the first writing call when the approval is a tool result only (ADR-001).
 - Three custom tools are answered by the web app, not by the tool runner. CMA stops the session with `requires_action` at an `agent.custom_tool_use` event and goes on when a `user.custom_tool_result` arrives. The screen answers a task list by itself and shows a dialog for a question or a plan; the server writes the sentence the agent reads, and the screen never prints it. The checks are recorded in `docs/verification/custom-tools.md`.
 - MCP goes through AgentCore Gateways with the `AWS_IAM` authorizer, and CMA calls them with the session role. The tool names are `seoul___<tool>` and `web___WebSearch`. The web search gateway is in Tokyo because the connector is not offered in Seoul, so search queries leave Seoul.
 - Skills are files. S3 `skills/` is mounted read-only at `/mnt/skills`, and results go to `/mnt/outputs` (S3 `outputs/<session id>/`), because the tool container is replaced after 900 idle seconds and the files in `/mnt/workspace` are lost with it.
@@ -53,7 +53,7 @@ One CMA agent named `cma-desk` answers every session. Its definition (system pro
 
 ### 5. Cross-references
 - Related modules: [API](api.md) for the server that creates and drives the sessions, [Security](security.md) for the roles, [IaC](iac.md) for the runtime and gateway stacks, [Infrastructure](infrastructure.md) for the tool runner image
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md` (why an approved plan is followed by a go-ahead message). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -72,7 +72,7 @@ CMA 에이전트 `cma-desk` 하나가 모든 세션에 답합니다. 정의(시�
 | 시스템 prompt | `agent/system-prompt.md` | 한국어 prompt입니다. 답하는 방식, Seoul 데이터와 웹 검색을 쓰는 때, 출처 링크, `/mnt/skills`의 Skills, 파일을 저장할 곳을 정합니다. |
 | 에이전트 반영 | `agent/sync.mjs` | 에이전트를 한 번 만들고 그 뒤에는 갱신합니다. 에이전트 ID는 SSM 파라미터 `/cma-desk/agent-id`에 둡니다. |
 | 모델과 모드 | `web/modes.js` | 모델 셋, 권한 모드 넷, `toolsForMode`가 있습니다. 웹 서버와 에이전트 정의가 이 표를 함께 읽습니다. |
-| Custom tool | `web/tools.js` | 화면이 답하는 도구 셋(`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`), 서버가 메시지에 붙이는 안내 블록(계획 모드, bash 모드), 에이전트가 읽는 결과 문장이 있습니다. |
+| Custom tool | `web/tools.js` | 화면이 답하는 도구 셋(`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`), 서버가 메시지에 붙이는 안내 블록(계획 모드, bash 모드), 계획 승인 뒤에 보내는 진행 지시 메시지, 에이전트가 읽는 결과 문장이 있습니다. |
 | CMA 클라이언트 | `web/cma.js` | 모델과 도구, 실행 환경인 런타임, `/mnt/outputs`에 마운트할 출력 폴더를 지정해 세션을 만듭니다. 이벤트를 보내고 `agent.message`의 부분 텍스트가 있는 스트림을 엽니다. |
 | 브리핑 Skill | `skills/seoul-briefing/` | 서울의 한 지역이나 역의 날씨, 대기질, 혼잡도, 지하철 도착 정보를 조회해 짧은 브리핑을 씁니다. |
 | 차트 Skill | `skills/seoul-chart/` | 조회한 표를 CSV로 저장하고 Python으로 집계해 PNG 차트를 `/mnt/outputs`에 저장합니다. |
@@ -87,7 +87,7 @@ CMA 에이전트 `cma-desk` 하나가 모든 세션에 답합니다. 정의(시�
 - 모델 ID는 global 추론 프로파일 셋입니다. `global.anthropic.claude-opus-5-5`, `global.anthropic.claude-sonnet-5-5`(기본), `global.anthropic.claude-haiku-5-5`이고 `web/modes.js`의 표 하나에 있습니다. global 프로파일을 쓰므로 요청이 서울이 아닌 리전에서 처리될 수 있습니다.
 - 에이전트는 하나이고 세션마다 설정을 덮어씁니다. 에이전트는 한 번 만들고 ID를 SSM에 저장합니다. 세션은 `agent_with_overrides`로 이 에이전트를 지정하고 모델과 `tools`를 별도로 정합니다. 실행 역할은 에이전트를 만들 때 정해지므로 역할을 바꾸려면 에이전트를 새로 만들어야 합니다.
 - 권한 모드는 도구 정책의 조합입니다. `toolsForMode`가 모드에 따라 `bash`, `write`, `edit`와 `web` MCP 서버에 `always_ask`, `auto`, `always_allow` 정책을 주고 나머지 내장 도구와 `seoul` MCP 서버는 항상 허용합니다. "다시 묻지 않기"를 고르면 그 도구를 세션의 `allowTools`에 추가합니다. CMA는 세션이 실행 중일 때 tools 갱신을 거절하므로 서버가 다음 메시지를 보내기 전에 적용합니다.
-- 계획 모드는 `bash`, `write`, `edit`를 묻지 않고 끕니다(`enabled: false`). 에이전트는 서버가 이 모드의 메시지마다 붙이는 `<system-reminder>` 블록으로 모드를 알고, 남은 도구로 조사한 뒤 `ExitPlanMode`로 계획을 제시합니다. 사용자가 승인하면 서버가 사용자가 고른 모드로 tools를 먼저 갱신하고 그 뒤에 승인 결과를 보냅니다. 그래서 에이전트가 승인을 읽을 때 쓰기 도구가 다시 켜져 있습니다.
+- 계획 모드는 `bash`, `write`, `edit`를 묻지 않고 끕니다(`enabled: false`). 에이전트는 서버가 이 모드의 메시지마다 붙이는 `<system-reminder>` 블록으로 모드를 알고, 남은 도구로 조사한 뒤 `ExitPlanMode`로 계획을 제시합니다. 사용자가 승인하면 서버가 사용자가 고른 모드로 tools를 먼저 갱신하고 그 뒤에 승인 결과를 보냅니다. 그래서 에이전트가 승인을 읽을 때 쓰기 도구가 다시 켜져 있습니다. 승인 결과는 에이전트에게 짧은 한 줄로 턴을 끝내라고 알리고 서버가 바로 뒤에 진행 지시를 `user.message`로 보냅니다. `auto` 정책은 사용자의 말을 메시지에서 받아들이고 승인이 도구 결과로만 전달되면 첫 쓰기 호출을 거절합니다(ADR-001).
 - Custom tool 셋은 tool runner가 아니라 웹 앱이 답합니다. CMA는 `agent.custom_tool_use` 이벤트에서 세션을 `requires_action`으로 멈추고 `user.custom_tool_result`가 오면 이어서 실행합니다. 화면은 할 일 목록에는 바로 답하고 질문과 계획에는 대화상자를 보여 줍니다. 에이전트가 읽는 문장은 서버가 쓰고 화면에는 표시하지 않습니다. 확인한 내용은 `docs/verification/custom-tools.md`에 있습니다.
 - MCP는 authorizer가 `AWS_IAM`인 AgentCore Gateway를 거치고 CMA가 세션 역할로 호출합니다. 도구 이름은 `seoul___<도구>`와 `web___WebSearch`입니다. connector가 서울에서 제공되지 않아 웹 검색 게이트웨이는 도쿄에 있고 검색어는 서울 밖으로 전달됩니다.
 - Skill은 파일입니다. S3의 `skills/`를 `/mnt/skills`에 읽기 전용으로 마운트하고 결과는 `/mnt/outputs`(S3의 `outputs/<세션 ID>/`)에 저장합니다. 유휴 900초 뒤에는 tool 컨테이너가 새로 만들어지고 `/mnt/workspace`의 파일이 없어지기 때문입니다.
@@ -106,5 +106,5 @@ CMA 에이전트 `cma-desk` 하나가 모든 세션에 답합니다. 정의(시�
 
 ### 5. 상호 참조
 - 관련 모듈: 세션을 만들고 진행하는 서버는 [API](api.md), 역할은 [보안](security.md), 런타임과 게이트웨이의 스택은 [IaC](iac.md), tool runner 이미지는 [인프라](infrastructure.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`(계획 승인 뒤에 진행 지시 메시지를 보내는 이유). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

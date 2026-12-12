@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CmaError } from '../cma.js';
 import { createFiles } from '../files.js';
 import { toolsForMode } from '../modes.js';
-import { BASH_REMINDER, PLAN_OFF_REMINDER, PLAN_REMINDER } from '../tools.js';
+import { BASH_REMINDER, PLAN_OFF_REMINDER, PLAN_REMINDER, isPlanGoAhead, planGoAhead } from '../tools.js';
 import { fakeS3 } from './helpers/fake-s3.js';
 import { fakeCma, start, withSession } from './helpers/session-server.js';
 
@@ -23,8 +23,8 @@ test('a message in plan mode carries the plan reminder after the text', async (t
 });
 
 // A session made in plan mode that has had one message, so the agent knows plan mode is on.
-async function planned(t, config = MODES) {
-  const s = await start(t, { config });
+async function planned(t, config = MODES, cma = fakeCma()) {
+  const s = await start(t, { config, cma });
   const { body } = await s.call('alice', 'POST', '/api/sessions', { model: 'sonnet', mode: 'plan' });
   s.path = `/api/sessions/${body.id}`;
   s.id = body.id;
@@ -129,14 +129,31 @@ test('approving a plan switches the tools to the chosen mode before the result g
   const res = await s.call('alice', 'POST', `${s.path}/custom`, { toolUseId: 'sevt_6', name: 'ExitPlanMode', answer: { approve: true, mode: 'auto' } });
   assert.equal(res.status, 202);
   assert.deepEqual(res.body, { mode: 'auto' });
-  assert.deepEqual(s.cma.calls.map((call) => call[0]), ['updateTools', 'send']);
+  assert.deepEqual(s.cma.calls.map((call) => call[0]), ['updateTools', 'send', 'send']);
   assert.deepEqual(s.cma.calls[0], ['updateTools', s.id, toolsForMode('auto', ['mcp:web'])]);
+  assert.equal(sends(s)[0].type, 'user.custom_tool_result');
   assert.match(sends(s)[0].content[0].text, /approved your plan/);
+  // the auto policy takes the user's word from a message only: the go-ahead follows the result
+  assert.deepEqual(sends(s)[1], planGoAhead());
   const record = await s.store.getSession('alice', s.id);
   assert.equal(record.mode, 'auto');
-  // the result itself says plan mode is off: the next message does not repeat it
+  // the go-ahead said that plan mode is off: the next message does not repeat it
   await s.call('alice', 'POST', `${s.path}/messages`, { text: '좋아요' });
-  assert.deepEqual(texts(sends(s)[1]), ['좋아요']);
+  assert.deepEqual(texts(sends(s)[2]), ['좋아요']);
+});
+
+test('when the go-ahead cannot be sent, the next message of the user says that plan mode is off', async (t) => {
+  const refuse = (id, event) => {
+    if (isPlanGoAhead(event.content)) throw new CmaError('upstream', 502, 'no');
+  };
+  const s = await planned(t, MODES, fakeCma({ send: refuse }));
+  const res = await s.call('alice', 'POST', `${s.path}/custom`, { toolUseId: 'sevt_6', name: 'ExitPlanMode', answer: { approve: true, mode: 'auto' } });
+  assert.equal(res.status, 502);
+  // the tools and the mode did change, and the result is out
+  assert.equal((await s.store.getSession('alice', s.id)).mode, 'auto');
+  assert.equal(sends(s)[0].type, 'user.custom_tool_result');
+  await s.call('alice', 'POST', `${s.path}/messages`, { text: '진행해 주세요' });
+  assert.deepEqual(texts(sends(s).at(-1)), ['진행해 주세요', PLAN_OFF_REMINDER]);
 });
 
 test('a plan cannot be approved into plan mode, a mode that is not offered, or no mode', async (t) => {

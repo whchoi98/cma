@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as api from '../ui/api.js';
-import { OTHER, optionRows, selectionAnswer } from '../ui/custom.js';
-import { typedLine } from '../ui/format.js';
+import { GO_AHEAD, OTHER, optionRows, selectionAnswer } from '../ui/custom.js';
+import { typedLine, typedLines } from '../ui/format.js';
 import { setLang } from '../ui/i18n.js';
 import { todosNote } from '../ui/notes.js';
 import { decide, typedBashCall } from '../ui/permission.js';
@@ -61,6 +61,17 @@ test('the line a user typed comes back for the history: no reminder, the ! of ba
   assert.equal(typedLine({ content: [{ type: 'text', text: '! ls -la' }, { type: 'text', text: '<system-reminder>\nbash\n</system-reminder>' }] }), '! ls -la');
   assert.equal(typedLine({ content: [{ type: 'image', source: {} }, { type: 'text', text: '이 그림은?' }] }), '이 그림은?');
   assert.equal(typedLine({ content: text('안녕') }), '안녕');
+});
+
+test('the history of a session holds what the user typed, not the go-ahead the server sent after a plan', () => {
+  const events = [
+    { type: 'user.message', content: text('계획해 주세요') },
+    { type: 'agent.message', content: text('계획이 승인되었습니다.') },
+    { type: 'user.message', content: [{ type: 'text', text: GO_AHEAD }] },
+    { type: 'user.message', content: [{ type: 'text', text: '! ls' }, { type: 'text', text: '<system-reminder>\nbash\n</system-reminder>' }] },
+  ];
+  assert.deepEqual(typedLines(events), ['계획해 주세요', '! ls']);
+  assert.deepEqual(typedLines([]), []);
 });
 
 test('the bash call that runs the line the user typed in bash mode needs no second yes', () => {

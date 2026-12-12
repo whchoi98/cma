@@ -1,5 +1,6 @@
 // How tool calls and their results are written on the screen. Pure functions; the text they
 // return is always put on the page as text, never as markup.
+import { GO_AHEAD } from './custom.js';
 
 const MAX_ARGS = 120;
 const MAX_LINE = 500;
@@ -153,10 +154,12 @@ const isReminder = (block) => block?.type === 'text' && typeof block.text === 's
 
 // A `user.message` as the user sent it: the text typed, how many images came with it, and
 // whether the line was typed in bash mode (`! command`). The first text block is the
-// user's own whatever it says; a reminder after it is left out.
+// user's own whatever it says; a reminder after it is left out. `hidden` marks the one
+// message the user did not type: the go-ahead the server sends after an approved plan.
 export function userParts(event) {
   const content = Array.isArray(event?.content) ? event.content : null;
   if (!content) return { text: resultText(event), images: 0, bash: false };
+  if (content.length === 1 && content[0]?.type === 'text' && content[0].text === GO_AHEAD) return { text: '', images: 0, bash: false, hidden: true };
   const lines = [];
   let images = 0;
   let typed = false;
@@ -176,6 +179,12 @@ export function userParts(event) {
 export function typedLine(event) {
   const { text, bash } = userParts(event);
   return bash ? `! ${text}` : text;
+}
+
+// What was typed in a session, oldest first, for the arrows of the prompt. The go-ahead of
+// the server is a `user.message` too, and nobody typed it.
+export function typedLines(events) {
+  return events.filter((event) => event.type === 'user.message' && !userParts(event).hidden).map(typedLine);
 }
 
 function httpUrl(value) {

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { CmaError, STREAM_READY } from './cma.js';
 import { openedFile, uploadKey } from './files.js';
 import { createMemoryStore } from './store.js';
+import { isPlanGoAhead } from './tools.js';
 
 const AGENT = 'cma-desk';
 const THREAD = 'sthr_sample';
@@ -294,8 +295,11 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
     async send(id, event) {
       const session = get(id);
       if (event?.type === 'user.message') {
+        // the go-ahead after an approved plan: the script already goes on to the work after
+        // the result, so the message joins the history and starts no turn
+        if (isPlanGoAhead(event.content)) emit(session, { id: nextId(session), type: 'user.message', content: structuredClone(event.content) });
         // like CMA, a message during a turn waits for the turn to end
-        if (session.status === 'running' || session.pending) session.queue.push(event.content);
+        else if (session.status === 'running' || session.pending) session.queue.push(event.content);
         else startTurn(session, event.content);
       } else if (event?.type === 'user.tool_confirmation') {
         confirm(session, event);

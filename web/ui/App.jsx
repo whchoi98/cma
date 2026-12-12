@@ -8,7 +8,7 @@ import { parseSlash, skillMessage } from './commands.js';
 import { createConnection } from './connection.js';
 import { PLAN, QUESTION, answerBody, autoAnswers, needsUser, planBody, waitsForUser } from './custom.js';
 import { exportMarkdown, exportName, lastAnswer } from './export.js';
-import { toolKey, typedLine } from './format.js';
+import { toolKey, typedLines } from './format.js';
 import { errorText, setLang, t } from './i18n.js';
 import { mentionPrefix } from './keys.js';
 import { configNote, contextNote, helpNote, mcpNote, modeLabel, modelNotice, permissionsNote, skillsNote, statusNote, todosNote, unknownNote, usageNote } from './notes.js';
@@ -271,7 +271,7 @@ export function App() {
         dispatch({ type: 'events', events });
         if (!first) return;
         // what was typed in this session before, for the arrows
-        const typed = events.filter((event) => event.type === 'user.message').map(typedLine);
+        const typed = typedLines(events);
         setInputs((list) => [...typed, ...list]);
       },
       onStatus(status) {

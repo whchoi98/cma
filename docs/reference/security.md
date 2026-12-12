@@ -50,7 +50,7 @@ Access is limited at four places: one public entry through CloudFront, a Cognito
 
 ### 5. Cross-references
 - Related modules: [API](api.md) for the routes these checks protect, [IaC](iac.md) for the stacks that hold the roles and the secrets, [Infrastructure](infrastructure.md) for the entry path, [UI](ui.md) for what the screen renders
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md` (the go-ahead after an approved plan is sent only for an approval of the session's owner, and its text is fixed in the server). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -100,5 +100,5 @@ Access is limited at four places: one public entry through CloudFront, a Cognito
 
 ### 5. 상호 참조
 - 관련 모듈: 이 확인이 보호하는 경로는 [API](api.md), 역할과 비밀이 있는 스택은 [IaC](iac.md), 진입 경로는 [인프라](infrastructure.md), 화면이 표시하는 것은 [UI](ui.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`(계획 승인 뒤의 진행 지시는 세션 소유자의 승인에만 보내고 문구는 서버에 고정돼 있습니다). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

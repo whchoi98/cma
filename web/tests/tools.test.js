@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BASH_REMINDER, CUSTOM_TOOLS, CUSTOM_TOOL_NAMES, PLAN_OFF_REMINDER, PLAN_REMINDER, PLAN_TOOL, QUESTION_TOOL, TODO_TOOL, customResult, isReminder, messageContent } from '../tools.js';
+import { BASH_REMINDER, CUSTOM_TOOLS, CUSTOM_TOOL_NAMES, PLAN_GO_AHEAD, PLAN_OFF_REMINDER, PLAN_REMINDER, PLAN_TOOL, QUESTION_TOOL, TODO_TOOL, customResult, isPlanGoAhead, isReminder, messageContent, planGoAhead } from '../tools.js';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const textOf = (result) => result.content.map((block) => block.text).join('');
@@ -66,11 +66,27 @@ test('a long answer is cut at 2,000 characters', () => {
   assert.equal(textOf(result).match(/가/g).length, 2000);
 });
 
-test('an approved plan says that plan mode is off', () => {
+test('an approved plan says that plan mode is off and that the go-ahead is the next message', () => {
   const result = customResult(PLAN_TOOL, { approve: true });
   assert.match(textOf(result), /approved your plan/);
   assert.match(textOf(result), /Plan mode is off/);
+  // the auto policy denies a command that only a tool result allowed (spike 21)
+  assert.match(textOf(result), /call no tool in this turn/);
+  assert.match(textOf(result), /next message/);
   assert.equal(result.is_error, undefined);
+});
+
+test('the go-ahead after an approved plan is a message of one reminder block', () => {
+  const event = planGoAhead();
+  assert.deepEqual(event, { type: 'user.message', content: [{ type: 'text', text: PLAN_GO_AHEAD }] });
+  assert.equal(isReminder(PLAN_GO_AHEAD), true);
+  assert.match(PLAN_GO_AHEAD, /approved the plan/);
+  assert.equal(isPlanGoAhead(event.content), true);
+  // only the message the server itself sends: the user's own text never counts
+  assert.equal(isPlanGoAhead([{ type: 'text', text: '좋아요' }, { type: 'text', text: PLAN_GO_AHEAD }]), false);
+  assert.equal(isPlanGoAhead([{ type: 'text', text: `${PLAN_GO_AHEAD} ` }]), false);
+  assert.equal(isPlanGoAhead([]), false);
+  assert.equal(isPlanGoAhead(undefined), false);
 });
 
 test('a plan that was not approved keeps plan mode and carries the feedback', () => {

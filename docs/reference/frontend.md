@@ -21,7 +21,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 | Stream connection | `web/ui/connection.js` | Opens the stream, waits for `ready`, reads the events so far, hands on the frames, and opens the stream again when it ends or fails. |
 | Conversation state | `web/ui/state.js` | The pure function `reduce`, from CMA events to what the screen shows. |
 | Slash commands | `web/ui/commands.js` | The local commands of the prompt and `skillMessage`, the message that starts a Skill. |
-| Custom tool answers | `web/ui/custom.js` | What the screen sends for a call of `TodoWrite`, `AskUserQuestion` or `ExitPlanMode`, and what it reads back from a result to show the answers and the outcome of a plan. |
+| Custom tool answers | `web/ui/custom.js` | What the screen sends for a call of `TodoWrite`, `AskUserQuestion` or `ExitPlanMode`, what it reads back from a result to show the answers and the outcome of a plan, and the text of the go-ahead message that is not shown as a line of the user. |
 | Attachments | `web/ui/attach.js` | Splits dropped or pasted files into images and other files, shrinks an image until it fits in a message, and cleans the name of a file to upload. |
 | Export | `web/ui/export.js` | Writes the conversation as Markdown for `/export`. |
 | Settings | `web/ui/settings.js` | Five values under one storage key, `cmad.settings`: language, theme, notifications and the open state of the two side areas. |
@@ -53,7 +53,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 
 ### 5. Cross-references
 - Related modules: [UI](ui.md) for how the screen looks, [API](api.md) for the server the screen calls, [Security](security.md) for the content security policy the screen runs under
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md` (the go-ahead message after an approved plan, which the screen leaves out of the transcript and of the prompt history). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -74,7 +74,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 | 스트림 연결 | `web/ui/connection.js` | 스트림을 열고 `ready`를 기다린 뒤 지금까지의 이벤트를 읽고 스트림의 이벤트를 넘깁니다. 스트림이 끝나거나 실패하면 다시 엽니다. |
 | 대화 상태 | `web/ui/state.js` | CMA 이벤트에서 화면에 보일 상태를 만드는 순수 함수 `reduce`입니다. |
 | 슬래시 명령 | `web/ui/commands.js` | 입력 상자의 로컬 명령과 Skill을 시작하는 메시지를 만드는 `skillMessage`가 있습니다. |
-| Custom tool 답 | `web/ui/custom.js` | `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` 호출에 화면이 보내는 답을 만들고, 결과에서 사용자의 답과 계획의 처리 결과를 읽어 표시합니다. |
+| Custom tool 답 | `web/ui/custom.js` | `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` 호출에 화면이 보내는 답을 만들고, 결과에서 사용자의 답과 계획의 처리 결과를 읽어 표시합니다. 사용자의 줄로 표시하지 않는 진행 지시 메시지의 문구도 여기에 있습니다. |
 | 첨부 | `web/ui/attach.js` | 놓거나 붙여 넣은 파일을 이미지와 그 밖의 파일로 나누고, 이미지를 메시지에 들어갈 크기로 줄이고, 업로드할 파일의 이름을 정리합니다. |
 | 내보내기 | `web/ui/export.js` | `/export`가 저장하는 Markdown 대화 기록을 만듭니다. |
 | 설정 | `web/ui/settings.js` | 저장 키 하나(`cmad.settings`)에 값 다섯 개를 둡니다. 언어, 테마, 알림, 양쪽 영역의 열림 상태입니다. |
@@ -106,5 +106,5 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 
 ### 5. 상호 참조
 - 관련 모듈: 화면의 모양은 [UI](ui.md), 화면이 호출하는 서버는 [API](api.md), 화면에 적용되는 Content Security Policy는 [보안](security.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`(계획 승인 뒤의 진행 지시 메시지. 화면은 대화 기록과 프롬프트의 입력 기록에서 뺍니다). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

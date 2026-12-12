@@ -96,6 +96,14 @@ export const isReminder = (text) => typeof text === 'string' && text.startsWith(
 export const PLAN_REMINDER = reminder(
   'Plan mode is on. The user wants a plan before anything is changed. Do not run commands and do not write or edit files: those tools are turned off. You may read files, query the Seoul data tools and search the web to research. When the plan is ready, present it with the ExitPlanMode tool and wait for the answer. If something is unclear, ask with AskUserQuestion first.',
 );
+// What the web app sends as a message of the user right after the result of an approved
+// plan. The auto permission policy denies a command that only a tool result allowed
+// (`high_risk`, spike 21): it takes the user's word from a message. CMA queues the message
+// behind the short reply the result asks for.
+export const PLAN_GO_AHEAD = reminder('The user approved the plan in the page. Plan mode is off: the user wants the plan carried out now, with the commands and file changes it needs.');
+export const planGoAhead = () => ({ type: 'user.message', content: [{ type: 'text', text: PLAN_GO_AHEAD }] });
+// True for the content of that message only: one text block, word for word.
+export const isPlanGoAhead = (content) => Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' && content[0].text === PLAN_GO_AHEAD;
 export const PLAN_OFF_REMINDER = reminder('Plan mode is off: the user turned it off. Commands and file writes are available again, under the permission mode of the session.');
 export const BASH_REMINDER = reminder(
   'The user typed the line above in bash mode (it starts with "!"). Run exactly that command with the bash tool, without the leading "!", and do not change it. Then show its output, and add nothing but a one-line note if it failed.',
@@ -138,7 +146,7 @@ export function customResult(name, answer = {}) {
     return result(`User has answered your questions: ${pairs.join(', ')}. You can now continue with the user's answers in mind.`);
   }
   if (name === PLAN_TOOL) {
-    if (answer.approve === true) return result('User has approved your plan. Plan mode is off: commands and file writes are available again. Start carrying out the plan now.');
+    if (answer.approve === true) return result('User has approved your plan. Plan mode is off: commands and file writes are available again. Do not start yet and call no tool in this turn: end it with one short line that says only that the plan is approved. The go-ahead of the user is the next message; carry out the plan when it arrives.');
     if (answer.approve !== false) return null;
     const feedback = typeof answer.feedback === 'string' ? clip(answer.feedback.trim()) : '';
     return result(feedback ? `The user did not approve the plan and stays in plan mode. Revise the plan with this feedback: ${feedback}` : 'The user did not approve the plan and stays in plan mode. Do not carry it out. Wait for what the user says next.', true);

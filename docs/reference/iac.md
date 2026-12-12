@@ -43,7 +43,7 @@ Three CloudFormation templates define every AWS resource the app adds: the stack
 
 ### 5. Cross-references
 - Related modules: [Infrastructure](infrastructure.md) for the images and the manifest, [Security](security.md) for the roles and the secrets, [Agent · LLM](agent-llm.md) for the runtime and the gateways the agent uses
-- Related ADRs: none recorded yet. `docs/decisions/` holds only `docs/decisions/.template.md`, and the reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: none for this layer. The reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`, `docs/runbooks/deploy-production.md`
 
 ---
@@ -86,5 +86,5 @@ Three CloudFormation templates define every AWS resource the app adds: the stack
 
 ### 5. 상호 참조
 - 관련 모듈: 이미지와 매니페스트는 [인프라](infrastructure.md), 역할과 비밀은 [보안](security.md), 에이전트가 쓰는 런타임과 게이트웨이는 [Agent · LLM](agent-llm.md)에 있습니다.
-- 관련 ADR: 아직 기록한 ADR이 없습니다. `docs/decisions/`에는 `docs/decisions/.template.md`만 있고 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: 이 계층의 ADR은 없습니다. 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`, `docs/runbooks/deploy-production.md`
