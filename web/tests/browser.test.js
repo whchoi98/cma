@@ -1071,13 +1071,16 @@ browserTest('an image goes with the message as a chip, and an uploaded file is o
   await page.locator('.attachment-remove').last().click();
   await page.waitForFunction(() => document.querySelectorAll('.attachments li').length === 1);
 
-  await box(page).fill('이 그림 설명해줘');
+  // the line starts with the path the page put in the box: it is a message, not a command
+  await box(page).fill('/mnt/outputs/uploads/notes.txt 와 이 그림을 설명해줘');
   await page.keyboard.press('Enter');
   await settled(page, fast, 1);
   assert.equal(await page.locator('.attachments').count(), 0, 'the chip went with the message');
+  assert.match(await page.locator('.row.user').last().innerText(), /\/mnt\/outputs\/uploads\/notes\.txt 와 이 그림을 설명해줘/);
   assert.match(await page.locator('.row.user .user-images').innerText(), /1/);
   assert.match(await page.locator('.row.agent').last().innerText(), /이미지 1장/);
   const message = (await fast.events(id)).find((event) => event.type === 'user.message');
+  assert.equal(message.content.find((block) => block.type === 'text').text, '/mnt/outputs/uploads/notes.txt 와 이 그림을 설명해줘');
   const picture = message.content.find((block) => block.type === 'image');
   assert.equal(picture.source.type, 'base64');
   assert.match(picture.source.media_type, /^image\/(png|jpeg|webp)$/);

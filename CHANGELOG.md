@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep a stopping Pod serving for 20 seconds while the ALB takes it out of rotation
 - Accept an email-form user name in `scripts/create-user.sh`
 - Lower the user pool password minimum from 12 to 8 characters
+- Send a line that starts with a path as a message instead of reporting an unknown command, so that a request typed after an uploaded file's path goes to the agent
 
 ### Security
 - Limit the tool runner's session connection to its own session
@@ -75,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 종료되는 Pod가 ALB에서 빠지는 20초 동안 요청을 계속 처리하도록 변경
 - `scripts/create-user.sh`가 이메일 형태의 사용자 이름을 받도록 변경
 - 사용자 풀의 암호 최소 길이를 12자에서 8자로 변경
+- 경로로 시작하는 줄을 알 수 없는 명령으로 안내하지 않고 메시지로 전송: 올린 파일의 경로 뒤에 쓴 요청이 에이전트에 전달됨
 
 ### Security
 - tool runner의 세션 연결 권한을 자기 세션으로 제한

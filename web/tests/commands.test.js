@@ -13,6 +13,15 @@ test('plain text is not a slash command', () => {
   assert.equal(parseSlash(undefined, SKILLS), null);
 });
 
+test('a line that starts with a path is plain text: the page itself puts such paths in the prompt', () => {
+  assert.equal(parseSlash('/mnt/outputs/a.md 를 보여줘', SKILLS), null);
+  assert.equal(parseSlash('/mnt/outputs/uploads/notes.txt', SKILLS), null);
+  assert.equal(parseSlash('  /mnt/workspace/ 안의 파일을 정리해줘', []), null);
+  // a name before the second slash that is a command or a skill does not make it one
+  assert.equal(parseSlash('/model/opus', SKILLS), null);
+  assert.equal(parseSlash('/seoul-chart/강남역', SKILLS), null);
+});
+
 test('/model parses as a command with args', () => {
   assert.deepEqual(parseSlash('/model opus', []), { type: 'command', name: 'model', args: 'opus' });
   assert.deepEqual(parseSlash('/help', []), { type: 'command', name: 'help', args: '' });
@@ -33,7 +42,6 @@ test('a command wins over a skill with the same name', () => {
 test('an unknown name is reported, not sent', () => {
   assert.deepEqual(parseSlash('/foo', SKILLS), { type: 'unknown', name: 'foo' });
   assert.deepEqual(parseSlash('/foo bar', SKILLS), { type: 'unknown', name: 'foo' });
-  assert.deepEqual(parseSlash('/mnt/outputs/a.md 를 보여줘', SKILLS), { type: 'unknown', name: 'mnt/outputs/a.md' });
   assert.deepEqual(parseSlash('/', SKILLS), { type: 'unknown', name: '' });
   // a skill the list does not have is unknown too
   assert.deepEqual(parseSlash('/seoul-chart 강남역', []), { type: 'unknown', name: 'seoul-chart' });
@@ -64,6 +72,8 @@ test('slashPrefix is the word being typed after a leading slash', () => {
   assert.equal(slashPrefix('hello /mo'), null);
   assert.equal(slashPrefix(''), null);
   assert.equal(slashPrefix('/a\nb'), null);
+  assert.equal(slashPrefix('/mnt/out'), null, 'a path is not a name being typed');
+  assert.equal(slashPrefix('/mnt/'), null);
 });
 
 test('a command the screen hides is left out of the menu', () => {
