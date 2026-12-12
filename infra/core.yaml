@@ -488,6 +488,13 @@ Resources:
                 Resource:
                   - !Sub "${DataBucket.Arn}/outputs/*"
                   - !Sub "${DataBucket.Arn}/skills/*"
+              # A file the user uploads goes to the uploads folder of the session, where the agent
+              # reads it at /mnt/outputs/uploads. The web app can write nowhere else in the bucket:
+              # not over what a session saved, and not into the skills.
+              - Sid: WriteSessionUploads
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${DataBucket.Arn}/outputs/*/uploads/*"
               - Sid: ReadSettings
                 Effect: Allow
                 Action: ssm:GetParameter

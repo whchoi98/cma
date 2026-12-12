@@ -1,0 +1,224 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T05:57:26.217396Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "processed_at": "2026-12-12T05:57:26.217396Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "AskUserQuestion 도구로 \"어느 구를 볼까요?\"를 강남구와 성동구 두 선택지로 물어보세요. 답을 받으면 그 구 이름만 답하세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:57:26.314020Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:26.357626Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.custom_tool_use",
+    "name": "AskUserQuestion",
+    "input": {
+      "questions": [
+        {
+          "question": "어느 구를 볼까요?",
+          "header": "자치구",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "강남구",
+              "description": "강남구를 조회합니다"
+            },
+            {
+              "label": "성동구",
+              "description": "성동구를 조회합니다"
+            }
+          ]
+        }
+      ]
+    },
+    "processed_at": "2026-12-12T05:57:27.698842Z"
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 81,
+      "cache_read_input_tokens": 9027,
+      "input_tokens": 4,
+      "output_tokens": 140
+    },
+    "processed_at": "2026-12-12T05:57:27.698864Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-12T05:57:27.735568Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T05:57:27.735569Z",
+    "usage": {
+      "active_seconds": 4.390498,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 9108,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 17813,
+      "input_tokens": 10,
+      "list_cost": {
+        "amount": "3",
+        "currency": "USD"
+      },
+      "output_tokens": 290,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-12T05:57:27.735570Z",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_010",
+    "type": "user.custom_tool_result",
+    "content": [
+      {
+        "text": "User has answered your questions: \"어느 구를 볼까요?\"=\"성동구\". You can now continue with the user's answers in mind.",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "custom_tool_use_id": "sevt_005",
+    "processed_at": "2026-12-12T05:57:27.912130Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T05:57:27.912130Z"
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "processed_at": "2026-12-12T05:57:27.912130Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_013",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:28.014940Z"
+  },
+  {
+    "id": "sevt_014",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "성동구",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:57:28.815732Z"
+  },
+  {
+    "id": "sevt_015",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_013",
+    "model_usage": {
+      "cache_creation_input_tokens": 323,
+      "cache_read_input_tokens": 9108,
+      "input_tokens": 2,
+      "output_tokens": 5
+    },
+    "processed_at": "2026-12-12T05:57:28.815737Z"
+  },
+  {
+    "id": "sevt_016",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:57:28.849271Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_017",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T05:57:28.849272Z",
+    "usage": {
+      "active_seconds": 5.327641,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 9431,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 26921,
+      "input_tokens": 12,
+      "list_cost": {
+        "amount": "3",
+        "currency": "USD"
+      },
+      "output_tokens": 295,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_018",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:57:28.849273Z",
+    "stop_details": null
+  }
+]

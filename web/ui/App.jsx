@@ -3,14 +3,20 @@
 // session in the address (`#/s/<id>`), so a reload comes back to it.
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import * as api from './api.js';
+import { browserImages, encodeImage, formatBytes, imageLabels, splitFiles, uploadName } from './attach.js';
 import { parseSlash, skillMessage } from './commands.js';
 import { createConnection } from './connection.js';
-import { resultText, toolKey } from './format.js';
+import { PLAN, QUESTION, answerBody, autoAnswers, needsUser, planBody, waitsForUser } from './custom.js';
+import { exportMarkdown, exportName, lastAnswer } from './export.js';
+import { toolKey, typedLine } from './format.js';
 import { errorText, setLang, t } from './i18n.js';
-import { helpNote, mcpNote, modeLabel, modelNotice, skillsNote, statusNote, unknownNote, usageNote } from './notes.js';
+import { mentionPrefix } from './keys.js';
+import { configNote, contextNote, helpNote, mcpNote, modeLabel, modelNotice, permissionsNote, skillsNote, statusNote, todosNote, unknownNote, usageNote } from './notes.js';
 import { PermissionDialog } from './PermissionDialog.jsx';
-import { choiceToBody, createAnswerGate, decide, nextMode } from './permission.js';
+import { choiceToBody, createAnswerGate, decide, nextMode, typedBashCall } from './permission.js';
+import { PlanDialog } from './PlanDialog.jsx';
 import { Prompt } from './Prompt.jsx';
+import { QuestionDialog } from './QuestionDialog.jsx';
 import { createHeightSetter, followViewport, installState, onInstallChange, promptInstall, registerServiceWorker, setBadge, shouldNotify, showNotice } from './pwa.js';
 import { createStorage, loadSettings, saveSettings } from './settings.js';
 import { Sidebar, titleOf } from './Sidebar.jsx';
@@ -26,6 +32,9 @@ const NEAR_BOTTOM = 80; // px from the end within which new rows keep the view a
 const HINT_MS = 4000; // how long a line under the prompt stays
 const SIDE_NOTE_MS = 8000; // how long a line under the settings stays
 const THEME_COLORS = { dark: '#161a20', light: '#ffffff' }; // --term of each theme, for the window's title bar
+const THEMES = ['dark', 'light', 'system'];
+const TODO_TRIES = 3; // how often the answer to a task list is sent before its error is shown
+const RETRY_MS = 1000;
 
 const idFromHash = () => /^#\/s\/([A-Za-z0-9_-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
@@ -108,7 +117,9 @@ export function App() {
   const [, redraw] = useReducer((count) => count + 1, 0);
   const [expandAll, setExpandAll] = useState(false);
   const [allowTools, setAllowTools] = useState([]); // tools not to ask about again in this session
-  const [sent, setSent] = useState([]); // ids of the permission questions an answer was sent for
+  const [sent, setSent] = useState([]); // ids of the calls an answer was sent for: permission questions and custom tools
+  const [images, setImages] = useState([]); // images that go with the next message: { id, name, mediaType, data, chars }
+  const tries = useRef(new Map()); // how often the answer to a task list failed, by the id of the call
   const [hint, setHint] = useState(null); // a line shown for a moment under the prompt
   const hintTimer = useRef(null);
   const switching = useRef(false); // a mode change is on its way
@@ -117,10 +128,10 @@ export function App() {
   const scroller = useRef(null);
   const prompt = useRef(null);
   const atEnd = useRef(true);
-  const carry = useRef(null); // { id, note?, message? } for the session that is about to open
+  const carry = useRef(null); // { id, note?, message?, images? } for the session that is about to open
   const early = useRef(null); // a first message sent before the server said what it offers
   const live = useRef({}); // the latest values, for listeners that are attached once
-  live.current = { state, activeId, drawerOpen, panelDrawer, signedIn, cycleMode, deliver, notice };
+  live.current = { state, activeId, drawerOpen, panelDrawer, signedIn, images, cycleMode, deliver, notice };
   if (!gate.current) gate.current = createAnswerGate({ send: (entry) => live.current.deliver(entry) });
   setLang(settings.lang); // before anything below writes a word
 
@@ -195,7 +206,10 @@ export function App() {
       })
       .catch((error) => {
         // a message that waited for this start goes back into the prompt
-        if (early.current) setDraft(early.current.text);
+        if (early.current) {
+          setDraft(early.current.text);
+          setImages(early.current.images ?? []);
+        }
         early.current = null;
         // offline the frame comes from the cache and says so; the start is tried again online
         if (error?.code !== 'network' || navigator.onLine !== false) fail(error);
@@ -220,6 +234,7 @@ export function App() {
     setInputs([]);
     setAllowTools([]);
     setSent([]);
+    tries.current = new Map();
     setLink(null);
     setFiles({ id: activeId, list: null, failed: false });
     quiet.current = null;
@@ -256,7 +271,7 @@ export function App() {
         dispatch({ type: 'events', events });
         if (!first) return;
         // what was typed in this session before, for the arrows
-        const typed = events.filter((event) => event.type === 'user.message').map(resultText);
+        const typed = events.filter((event) => event.type === 'user.message').map(typedLine);
         setInputs((list) => [...typed, ...list]);
       },
       onStatus(status) {
@@ -268,7 +283,7 @@ export function App() {
         // the first message of a new session goes out once its events are sure to arrive
         setInputs((list) => [...list, handed.message]);
         quiet.current = Date.now();
-        api.sendMessage(activeId, handed.message).catch(fail);
+        api.sendMessage(activeId, handed.message, handed.images ?? []).catch(fail);
       },
       onFatal: (code) => gone({ code }),
     });
@@ -281,11 +296,13 @@ export function App() {
   }, [activeId, signedIn, fail]);
 
   // Permission questions: a tool the user said not to ask about again is allowed without a
-  // word, the first of the others is asked about. A question leaves the screen as soon as
-  // its answer is sent.
+  // word, and so is the command the user typed in bash mode; the first of the others is
+  // asked about. A question leaves the screen as soon as its answer is sent.
+  const typedBash = typedBashCall(state.rows);
   const { auto, ask } = decide(
     state.pending.filter((item) => !sent.includes(item.id)),
     allowTools,
+    typedBash,
   );
   const autoIds = auto.map((item) => item.id).join(' ');
   const askId = ask?.id ?? null;
@@ -294,15 +311,26 @@ export function App() {
   }, [autoIds]); // the ids say when the list changed
   useEffect(() => gate.current.setWaiting(state.status !== 'running'), [state.status]);
 
+  // Calls of the custom tools: a task list is answered by the screen itself, a question or
+  // a plan gets its dialog once no permission question stands in front of it.
+  const customAuto = autoAnswers(state.custom, sent);
+  const customAutoIds = customAuto.map((call) => call.id).join(' ');
+  useEffect(() => {
+    for (const call of customAuto) answerCustom(call, { toolUseId: call.id, name: call.name, answer: {} });
+  }, [customAutoIds]);
+  const customWaiting = waitsForUser(state.custom, sent);
+  const customAsk = ask ? null : (customWaiting.find((call) => call.name === QUESTION || call.name === PLAN) ?? null);
+  const dialogId = askId ?? customAsk?.id ?? null;
+
   // the number on the app's icon: the questions that wait for an answer
-  const waiting = state.pending.filter((item) => !sent.includes(item.id) && !allowTools.includes(item.key)).length;
+  const waiting = state.pending.filter((item) => !sent.includes(item.id) && !auto.includes(item)).length + customWaiting.length;
   useEffect(() => setBadge(waiting), [waiting]);
 
-  // The prompt has the focus from the start and again after a permission question, as in a
-  // terminal. Not on a phone, where the focus would bring up the keyboard unasked.
+  // The prompt has the focus from the start and again after a question, as in a terminal.
+  // Not on a phone, where the focus would bring up the keyboard unasked.
   useEffect(() => {
-    if (signedIn && !askId && !window.matchMedia(TOUCH).matches) prompt.current?.focus();
-  }, [signedIn, askId]);
+    if (signedIn && !dialogId && !window.matchMedia(TOUCH).matches) prompt.current?.focus();
+  }, [signedIn, dialogId]);
 
   useEffect(() => () => clearTimeout(hintTimer.current), []);
 
@@ -337,6 +365,12 @@ export function App() {
     const turnEnded = before.working && !working;
     if (opened || turnEnded) loadFiles(activeId);
   }, [panelShown, activeId, working, loadFiles]);
+
+  // an `@` in the prompt lists the files of the session: read them when the word starts
+  const mentioning = mentionPrefix(draft) !== null;
+  useEffect(() => {
+    if (mentioning && activeId) loadFiles(activeId);
+  }, [mentioning, activeId, loadFiles]);
 
   // new rows keep the view at the end, unless the reader has scrolled up
   useEffect(() => {
@@ -379,9 +413,10 @@ export function App() {
   const model = models.find((item) => item.key === active?.model) ?? models.find((item) => item.default) ?? models[0];
 
   // A new session with this model and mode. `handoff` is a note to show in it or a message
-  // to send once it is open. False when no session was made.
+  // (with its images) to send once it is open. The id of the session, or null when none
+  // was made.
   async function startSession(modelKey, modeKey, handoff = {}) {
-    if (!config || creating) return false;
+    if (!config || creating) return null;
     setCreating(true);
     try {
       const created = await api.createSession({ model: modelKey, mode: modeKey });
@@ -389,10 +424,10 @@ export function App() {
       await refreshSessions();
       setDrawerOpen(false);
       openSession(created.id);
-      return true;
+      return created.id;
     } catch (error) {
       fail(error);
-      return false;
+      return null;
     } finally {
       setCreating(false);
     }
@@ -402,22 +437,28 @@ export function App() {
   // offers. A first message sent in that moment waits here and goes out with the answer.
   useEffect(() => {
     if (!config || !early.current) return;
-    const { text, message } = early.current;
+    const { text, message, images: attached = [] } = early.current;
     early.current = null;
-    startSession(model?.key, mode, { message }).then((made) => {
-      if (!made) setDraft(text);
+    startSession(model?.key, mode, { message, images: attached }).then((made) => {
+      if (made) return;
+      setDraft(text);
+      setImages(attached);
     });
   }, [config]);
 
-  // A notice for a frame of the stream while the app is in the background: that a
-  // permission question waits or that the turn has ended, never what it is about.
+  // A notice for a frame of the stream while the app is in the background: that a question
+  // waits or that the turn has ended, never what it is about.
   function notice(frame) {
     const kind = shouldNotify({ hidden: document.hidden, enabled: settings.notifications, permission: globalThis.Notification?.permission, frame });
     if (!kind) return;
     if (kind === 'permission') {
-      // a tool the user said not to ask about again is answered without a question
-      const asked = frame.type === 'session.status_idle' ? state.pending : [{ key: toolKey(frame) }];
-      if (!asked.some((item) => !allowTools.includes(item.key))) return;
+      // A call that is answered without a question is no reason for a notice: a tool the
+      // user said not to ask about again, the command typed in bash mode. A stop for a
+      // custom tool alone has no permission question either (its own frame told of it).
+      const stopped = frame.type === 'session.status_idle';
+      const asked = stopped ? state.pending : [{ id: frame.id, key: toolKey(frame) }];
+      const typed = stopped ? typedBash : typedBashCall([...state.rows, { kind: 'tool', id: frame.id, key: toolKey(frame), input: frame.input, asking: true }]);
+      if (!asked.some((item) => !allowTools.includes(item.key) && item.id !== typed)) return;
     }
     showNotice(kind, t(`notify.${kind}`), { registration: worker.current });
   }
@@ -457,29 +498,36 @@ export function App() {
     hintTimer.current = setTimeout(() => setHint(null), HINT_MS);
   }
 
-  // The next permission mode. An open session is told at once (its tools change); without
-  // one the mode is kept for the session that is made next. Not while the agent works.
-  async function cycleMode() {
-    if (!config || switching.current) return;
+  // Puts the open session in a permission mode (its tools change at once); without a
+  // session the mode is kept for the one that is made next. Not while the agent works.
+  // False when the mode could not be changed.
+  async function switchMode(next) {
+    if (!config || switching.current) return false;
     if (state.status === 'running') {
       flash(t('mode.running'));
-      return;
+      return false;
     }
-    const next = nextMode(mode, config.modes);
-    if (next === mode) return;
+    if (next === mode) return true;
     if (!activeId) {
       setMode(next);
-      return;
+      return true;
     }
     switching.current = true;
     try {
       setMode((await api.setMode(activeId, next)).mode);
+      return true;
     } catch (error) {
       if (error.code === 'session_running') flash(t('mode.running'));
       else fail(error);
+      return false;
     } finally {
       switching.current = false;
     }
+  }
+
+  // the next permission mode, in the order the server lists them
+  function cycleMode() {
+    if (config) switchMode(nextMode(mode, config.modes));
   }
 
   // The answer to a permission question: 1 yes, 2 yes and don't ask again, 3 no. The
@@ -490,8 +538,37 @@ export function App() {
     gate.current.submit({ session: activeId, item, body: choiceToBody(item, choice, denyMessage) });
   }
 
-  // If an answer cannot be sent, the question comes back.
-  function deliver({ session, item, body }) {
+  // The answer to a call of a custom tool, written by custom.js. Like a permission answer
+  // it leaves the screen at once and goes out when the session waits for it.
+  function answerCustom(call, body) {
+    setSent((list) => [...list, call.id]);
+    gate.current.submit({ session: activeId, item: call, custom: body });
+  }
+
+  // If an answer cannot be sent, the question comes back. The answer to a task list has
+  // no question to come back to: it is sent again a few times, then the error is shown.
+  function deliver({ session, item, body, custom }) {
+    if (custom) {
+      const again = () => setSent((list) => list.filter((id) => id !== item.id));
+      api
+        .custom(session, custom)
+        .then((answered) => {
+          // an approved plan goes on in the mode the user picked
+          if (answered?.mode && session === live.current.activeId) setMode(answered.mode);
+        })
+        .catch((error) => {
+          if (needsUser(item)) {
+            fail(error);
+            again();
+            return;
+          }
+          const count = (tries.current.get(item.id) ?? 0) + 1;
+          tries.current.set(item.id, count);
+          if (count < TODO_TRIES) setTimeout(again, RETRY_MS * count);
+          else fail(error);
+        });
+      return;
+    }
     api.confirm(session, body).catch((error) => {
       fail(error);
       setSent((list) => list.filter((id) => id !== item.id));
@@ -541,7 +618,68 @@ export function App() {
   function pick(note, option) {
     closePicker(note, option.label);
     if (note.picker.kind === 'model') startSession(option.value, mode, { note: { input: note.input, blocks: [line(modelNotice(option.label))] } });
+    else if (note.picker.kind === 'theme') update({ theme: option.value });
     else openSession(option.value);
+  }
+
+  function runTheme(args, input, say) {
+    const wanted = args.toLowerCase();
+    if (!wanted) {
+      const options = THEMES.map((theme) => ({ value: theme, label: t(`settings.theme.${theme}`), note: theme === settings.theme ? t('model.current') : '' }));
+      addNote(input, [line(t('theme.pick'))], { kind: 'theme', options });
+    } else if (THEMES.includes(wanted)) {
+      update({ theme: wanted });
+      say(t('theme.set', { theme: t(`settings.theme.${wanted}`) }));
+    } else say(t('theme.unknown', { name: args }), 'error');
+  }
+
+  async function runRename(args, say) {
+    if (!activeId) return say(t('session.needed'), 'error');
+    if (!args) return say(t('rename.usage'));
+    try {
+      const { title } = await api.rename(activeId, args);
+      setRecord((current) => (current ? { ...current, title } : current));
+      await refreshSessions().catch(() => {});
+      return say(t('rename.done', { title }));
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+  // The conversation as a Markdown file, made in the browser: nothing is sent anywhere.
+  function runExport(say) {
+    if (!state.rows.some((row) => row.kind !== 'notice')) return say(t('export.none'));
+    const now = new Date();
+    const title = activeId && active ? titleOf(active) : 'CMA Desk';
+    const name = exportName(title, now);
+    const url = URL.createObjectURL(new Blob([exportMarkdown({ title, model: model?.label ?? '-', exportedAt: now.toISOString(), rows: state.rows })], { type: 'text/markdown;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = name;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return say(t('export.done', { name }));
+  }
+
+  async function runCopy(say) {
+    const answered = lastAnswer(state.rows);
+    if (!answered) return say(t('copy.none'));
+    try {
+      await navigator.clipboard.writeText(answered);
+      return say(t('copy.done'));
+    } catch {
+      return say(t('copy.failed'), 'error');
+    }
+  }
+
+  // `/plan` turns plan mode on; what follows the command is sent as the first request in it.
+  async function runPlan(args, say) {
+    if (!config?.modes.includes('plan')) return say(t('plan.unavailable'), 'error');
+    if (!(await switchMode('plan'))) return undefined;
+    say(t('plan.on'));
+    return args ? send(args, args, 'plan') : undefined;
   }
 
   function runCommand({ name, args }, input) {
@@ -550,7 +688,16 @@ export function App() {
     else if (name === 'notifications') setNotifications(!settings.notifications, say);
     else if (name === 'install') runInstall(say);
     else if (name === 'status') addNote(input, statusNote({ model: model?.label, mode, regions: config?.regions }));
-    else if (name === 'usage') addNote(input, usageNote(state.usage));
+    else if (name === 'usage' || name === 'cost') addNote(input, usageNote(state.usage));
+    else if (name === 'context') addNote(input, contextNote(state.context));
+    else if (name === 'todos') addNote(input, todosNote(state.todos));
+    else if (name === 'permissions') addNote(input, permissionsNote({ mode, allowTools, modes: config?.modes ?? [] }));
+    else if (name === 'config') addNote(input, configNote({ settings, attach: config?.attach }));
+    else if (name === 'theme') runTheme(args, input, say);
+    else if (name === 'rename') runRename(args, say);
+    else if (name === 'export') runExport(say);
+    else if (name === 'copy') runCopy(say);
+    else if (name === 'plan') runPlan(args, say);
     else if (name === 'mcp') addNote(input, mcpNote({ mcp: config?.mcp, regions: config?.regions }));
     else if (name === 'skills') addNote(input, skillsNote(skills));
     else if (name === 'clear') startSession(model?.key, mode);
@@ -570,39 +717,101 @@ export function App() {
     }
   }
 
+  // Sends a message of the user with the images attached: `text` as typed (it goes back
+  // into the prompt when the message cannot be sent), `message` as the agent gets it.
+  async function send(text, message, modeKey = mode) {
+    if (message.startsWith('!') && modeKey === 'plan') {
+      flash(t('plan.noBash'));
+      setDraft(text);
+      return;
+    }
+    const attached = images;
+    setImages([]);
+    const body = message || imageLabels(attached.length); // images alone still need a line of text
+    const back = () => {
+      setDraft(text);
+      setImages(attached);
+    };
+    if (!activeId) {
+      // the first message opens a session and is sent once that session is on the screen
+      if (!config) early.current = { text, message: body, images: attached };
+      else if (!(await startSession(model?.key, modeKey, { message: body, images: attached }))) back();
+      return;
+    }
+    try {
+      quiet.current = Date.now(); // the wait for the first event starts here
+      await api.sendMessage(activeId, body, attached);
+    } catch (error) {
+      fail(error);
+      back();
+    }
+  }
+
   async function submit(text) {
     setDraft('');
     atEnd.current = true;
-    setInputs((list) => (list[list.length - 1] === text ? list : [...list, text]));
+    if (text) setInputs((list) => (list[list.length - 1] === text ? list : [...list, text]));
     const parsed = parseSlash(
       text,
       skills.map((skill) => skill.name),
     );
     if (parsed?.type === 'command') return runCommand(parsed, text);
     if (parsed?.type === 'unknown') return addNote(text, unknownNote(parsed.name));
-    const message = parsed?.type === 'skill' ? skillMessage(parsed.name, parsed.args) : text;
-    if (!activeId) {
-      // the first message opens a session and is sent once that session is on the screen
-      if (!config) early.current = { text, message };
-      else if (!(await startSession(model?.key, mode, { message }))) setDraft(text);
-      return undefined;
-    }
-    try {
-      quiet.current = Date.now(); // the wait for the first event starts here
-      await api.sendMessage(activeId, message);
-    } catch (error) {
-      fail(error);
-      setDraft(text);
-    }
-    return undefined;
+    return send(text, parsed?.type === 'skill' ? skillMessage(parsed.name, parsed.args) : text);
   }
 
-  const hiddenCommands = install === 'available' || install === 'ios' ? [] : ['install'];
+  // A file that is not an image is saved in the session's folder, where the agent reads it,
+  // and its path is put in the prompt. Without a session one is made first.
+  async function upload(file, limits) {
+    const name = uploadName(file.name);
+    const size = formatBytes(limits.uploadBytes);
+    if (!(limits.uploadBytes > 0)) return flash(t('attach.noUpload'));
+    if (file.size > limits.uploadBytes) return flash(t('attach.tooLarge', { name, size }));
+    if (file.size === 0) return flash(t('attach.failed', { name }));
+    const id = live.current.activeId ?? (await startSession(model?.key, mode));
+    if (!id) return undefined;
+    flash(t('attach.uploading', { name }));
+    try {
+      const saved = await api.uploadFile(id, name, file);
+      setDraft((current) => `${current && !/\s$/.test(current) ? `${current} ` : current}${saved.path} `);
+      flash(t('attach.uploaded', { name }));
+      return loadFiles(id);
+    } catch (error) {
+      if (error.code === 'unauthorized') return undefined;
+      return flash(t(error.code === 'too_large' ? 'attach.tooLarge' : 'attach.failed', { name, size }));
+    }
+  }
+
+  // Files from the button, the clipboard or a drop. Images go with the next message, made
+  // smaller in the browser until they fit; anything else is uploaded.
+  async function attach(list) {
+    const limits = config?.attach;
+    if (!limits) return;
+    const { images: pictures, others } = splitFiles(list);
+    let kept = live.current.images;
+    for (const file of pictures) {
+      if (kept.length >= limits.images) {
+        flash(t('attach.tooMany', { n: limits.images }));
+        break;
+      }
+      const room = limits.imageChars - kept.reduce((sum, image) => sum + image.chars, 0);
+      try {
+        kept = [...kept, { id: noteId(), name: file.name, ...(await encodeImage(file, room, browserImages)) }];
+        setImages(kept);
+      } catch (error) {
+        flash(t(error.message === 'unreadable' ? 'attach.unreadable' : 'attach.imageTooLarge'));
+      }
+    }
+    for (const file of others) await upload(file, limits);
+    if (!window.matchMedia(TOUCH).matches) prompt.current?.focus();
+  }
+
+  const hiddenCommands = [...(install === 'available' || install === 'ios' ? [] : ['install']), ...(config && !config.modes.includes('plan') ? ['plan'] : [])];
 
   // the line under the prompt: a hint on the left, the model and the permission mode on the right
   const foot = (
     <div className="prompt-foot">
-      <span role="status">{hint ?? t('prompt.shortcuts')}</span>
+      <span role="status">{hint ?? t(draft.startsWith('!') ? 'prompt.bashOn' : 'prompt.shortcuts')}</span>
       <span>
         {model?.label}
         {mode ? (
@@ -610,7 +819,7 @@ export function App() {
             {' · '}
             <button
               type="button"
-              className={`mode-switch${mode === 'bypass' ? ' is-warn' : ''}`}
+              className={`mode-switch${mode === 'bypass' ? ' is-warn' : mode === 'plan' ? ' is-plan' : ''}`}
               title={t('mode.switch')}
               onClick={() => {
                 cycleMode();
@@ -717,8 +926,32 @@ export function App() {
                   <PermissionDialog key={ask.id} pending={ask} canRemember={(config?.askable ?? []).includes(ask.key)} onChoice={(choice, denyMessage) => answer(ask, choice, denyMessage)} />
                   {foot}
                 </>
+              ) : customAsk?.name === QUESTION ? (
+                <>
+                  <QuestionDialog key={customAsk.id} call={customAsk} onAnswer={(answers) => answerCustom(customAsk, answerBody(customAsk, answers))} />
+                  {foot}
+                </>
+              ) : customAsk?.name === PLAN ? (
+                <>
+                  <PlanDialog key={customAsk.id} call={customAsk} modes={config?.modes ?? []} onDecide={(decision) => answerCustom(customAsk, planBody(customAsk, decision))} />
+                  {foot}
+                </>
               ) : (
-                <Prompt value={draft} onChange={setDraft} onSubmit={submit} onStop={interrupt} history={inputs} skills={skills} hidden={hiddenCommands} running={state.status === 'running'} inputRef={prompt}>
+                <Prompt
+                  value={draft}
+                  onChange={setDraft}
+                  onSubmit={submit}
+                  onStop={interrupt}
+                  history={inputs}
+                  skills={skills}
+                  hidden={hiddenCommands}
+                  running={state.status === 'running'}
+                  inputRef={prompt}
+                  files={files.id === activeId ? files.list : null}
+                  attachments={images.map((image, index) => ({ id: image.id, label: `[Image #${index + 1}]`, name: t('attach.image', { n: index + 1 }) }))}
+                  onAttach={config?.attach ? attach : undefined}
+                  onRemove={(id) => setImages((list) => list.filter((image) => image.id !== id))}
+                >
                   {foot}
                 </Prompt>
               )}

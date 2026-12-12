@@ -1,0 +1,237 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T05:57:35.494416Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "processed_at": "2026-12-12T05:57:35.494416Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "write 도구로 /mnt/workspace/note.txt 에 \"첫 줄\\n둘째 줄\\n셋째 줄\"을 쓰고, edit 도구로 \"둘째 줄\"을 \"바꾼 줄\"로 바꾼 뒤, read 도구로 파일을 읽어 주세요. 끝나면 \"완료\"라고만 답하세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:57:35.589554Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:35.625413Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.tool_use",
+    "name": "write",
+    "input": {
+      "file_path": "/mnt/workspace/note.txt",
+      "content": "첫 줄\n둘째 줄\n셋째 줄"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-12T05:57:36.737917Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 718,
+      "cache_read_input_tokens": 9431,
+      "input_tokens": 4,
+      "output_tokens": 98
+    },
+    "processed_at": "2026-12-12T05:57:36.737991Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "user.tool_result",
+    "content": [
+      {
+        "text": "wrote 29 bytes to /mnt/workspace/note.txt",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_005",
+    "processed_at": "2026-12-12T05:57:36.859967Z"
+  },
+  {
+    "id": "sevt_008",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:36.962384Z"
+  },
+  {
+    "id": "sevt_009",
+    "type": "agent.tool_use",
+    "name": "edit",
+    "input": {
+      "file_path": "/mnt/workspace/note.txt",
+      "old_string": "둘째 줄",
+      "new_string": "바꾼 줄"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-12T05:57:38.168188Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_010",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_008",
+    "model_usage": {
+      "cache_creation_input_tokens": 128,
+      "cache_read_input_tokens": 10149,
+      "input_tokens": 2,
+      "output_tokens": 117
+    },
+    "processed_at": "2026-12-12T05:57:38.168222Z"
+  },
+  {
+    "id": "sevt_011",
+    "type": "user.tool_result",
+    "content": [
+      {
+        "text": "edited /mnt/workspace/note.txt (1 replacement(s))",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_009",
+    "processed_at": "2026-12-12T05:57:38.284112Z"
+  },
+  {
+    "id": "sevt_012",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:38.361434Z"
+  },
+  {
+    "id": "sevt_013",
+    "type": "agent.tool_use",
+    "name": "read",
+    "input": {
+      "file_path": "/mnt/workspace/note.txt"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-12T05:57:39.295187Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_014",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_012",
+    "model_usage": {
+      "cache_creation_input_tokens": 146,
+      "cache_read_input_tokens": 10277,
+      "input_tokens": 2,
+      "output_tokens": 59
+    },
+    "processed_at": "2026-12-12T05:57:39.295218Z"
+  },
+  {
+    "id": "sevt_015",
+    "type": "user.tool_result",
+    "content": [
+      {
+        "text": "첫 줄\n바꾼 줄\n셋째 줄",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_013",
+    "processed_at": "2026-12-12T05:57:39.432733Z"
+  },
+  {
+    "id": "sevt_016",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:39.514262Z"
+  },
+  {
+    "id": "sevt_017",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "완료",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:57:40.334408Z"
+  },
+  {
+    "id": "sevt_018",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_016",
+    "model_usage": {
+      "cache_creation_input_tokens": 84,
+      "cache_read_input_tokens": 10423,
+      "input_tokens": 2,
+      "output_tokens": 4
+    },
+    "processed_at": "2026-12-12T05:57:40.334415Z"
+  },
+  {
+    "id": "sevt_019",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:57:40.376810Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_020",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T05:57:40.376811Z",
+    "usage": {
+      "active_seconds": 16.209386000000002,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 20208,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 86581,
+      "input_tokens": 30,
+      "list_cost": {
+        "amount": "7",
+        "currency": "USD"
+      },
+      "output_tokens": 1079,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_021",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:57:40.376812Z",
+    "stop_details": null
+  }
+]

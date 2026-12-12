@@ -1,5 +1,6 @@
 // The words of the progress line above the prompt: what the agent is doing, for how long,
 // and how to stop it. A pure function of the state, the stream's condition and the clock.
+import { activeTodo } from './custom.js';
 import { labelParts } from './format.js';
 import { t } from './i18n.js';
 
@@ -22,9 +23,12 @@ export function progressLine({ state, link, now, lastFrameAt }) {
   if (link === 'reconnecting') return { text: t('progress.reconnecting'), detail: '', note: null };
   if (state.status !== 'running') return null;
 
+  // the task the agent marked as in progress says more than the name of a tool
+  const todo = activeTodo(state.todos ?? []);
   const tool = state.rows.findLast((row) => row.kind === 'tool' && !row.settled && !row.asking && !row.denied);
   let text = t('progress.working');
-  if (tool) text = t('progress.running', { tool: labelParts(tool.label)[0] });
+  if (todo) text = `${todo.activeForm}…`;
+  else if (tool) text = t('progress.running', { tool: labelParts(tool.label)[0] });
   else if (state.lastType === 'agent.thinking') text = t('progress.thinking');
 
   const parts = [];

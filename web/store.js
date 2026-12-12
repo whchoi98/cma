@@ -2,7 +2,8 @@
 // isolation, so this table is the only boundary between users. No conversation text is kept.
 import { DeleteItemCommand, GetItemCommand, PutItemCommand, QueryCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 
-const PATCHABLE = ['mode', 'allowTools', 'toolsDirty', 'title'];
+// `planTold`: the agent was told that plan mode is on and not yet that it is off.
+const PATCHABLE = ['mode', 'allowTools', 'toolsDirty', 'planTold', 'title'];
 const DAY_SECONDS = 86400;
 
 // The calendar date in Korean time, as YYYY-MM-DD.
@@ -27,7 +28,7 @@ export function createMemoryStore() {
     async putSession(user, { id, title, model, mode, createdAt }) {
       need(user, 'user');
       need(id, 'id');
-      sessions.set(key(user, id), { user, id, title, model, mode, allowTools: [], toolsDirty: false, createdAt });
+      sessions.set(key(user, id), { user, id, title, model, mode, allowTools: [], toolsDirty: false, planTold: false, createdAt });
     },
     async getSession(user, id) {
       need(user, 'user');
@@ -76,6 +77,7 @@ const toRecord = (item) => ({
   mode: item.mode?.S ?? '',
   allowTools: (item.allowTools?.L ?? []).map((entry) => entry.S),
   toolsDirty: item.toolsDirty?.BOOL ?? false,
+  planTold: item.planTold?.BOOL ?? false,
   createdAt: item.createdAt?.S ?? '',
 });
 
@@ -83,6 +85,7 @@ const ENCODE = {
   mode: (value) => ({ S: String(value) }),
   title: (value) => ({ S: String(value) }),
   toolsDirty: (value) => ({ BOOL: Boolean(value) }),
+  planTold: (value) => ({ BOOL: Boolean(value) }),
   allowTools: (value) => ({ L: value.map((name) => ({ S: String(name) })) }),
 };
 
@@ -102,6 +105,7 @@ export function createStore({ ddb, table, now = Date.now }) {
           mode: { S: String(mode ?? '') },
           allowTools: { L: [] },
           toolsDirty: { BOOL: false },
+          planTold: { BOOL: false },
           createdAt: { S: String(createdAt ?? '') },
         },
       }));

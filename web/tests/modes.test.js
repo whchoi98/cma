@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODELS, MODES, MODE_LABELS, ASKABLE, toolsForMode, nextMode, modelById, modelByKey } from '../modes.js';
+import { CUSTOM_TOOLS } from '../tools.js';
 
 const toolset = (tools) => tools.find((x) => x.type === 'agent_toolset_20260401');
 const mcp = (tools, name) => tools.find((x) => x.mcp_server_name === name);
@@ -42,16 +43,32 @@ test('allowTools ignores a name that is not askable', () => {
   assert.deepEqual(toolsForMode('ask', ['read', 'mcp:seoul', '__proto__']), toolsForMode('ask'));
 });
 
-test('every toolset is enabled and no config names web_fetch or web_search', () => {
+test('every mode carries the three toolsets and the three custom tools, and never web_fetch or web_search', () => {
   for (const mode of MODES) {
     const t = toolsForMode(mode);
-    assert.equal(t.length, 3);
-    assert.ok(t.every((x) => x.default_config.enabled === true));
-    assert.ok(toolset(t).configs.every((c) => c.enabled === true && !['web_fetch', 'web_search'].includes(c.name)));
+    assert.deepEqual(t.map((x) => x.type), ['agent_toolset_20260401', 'mcp_toolset', 'mcp_toolset', 'custom', 'custom', 'custom']);
+    assert.deepEqual(t.slice(3), CUSTOM_TOOLS);
+    assert.ok(t.slice(0, 3).every((x) => x.default_config.enabled === true));
+    assert.ok(toolset(t).configs.every((c) => !['web_fetch', 'web_search'].includes(c.name)));
+    if (mode !== 'plan') assert.ok(toolset(t).configs.every((c) => c.enabled === true));
   }
 });
 
-test('unknown mode throws', () => assert.throws(() => toolsForMode('plan'), /unknown mode/));
+test('plan mode turns bash, write and edit off and asks before a web search', () => {
+  const t = toolsForMode('plan');
+  assert.deepEqual(toolset(t).configs, [{ name: 'bash', enabled: false }, { name: 'write', enabled: false }, { name: 'edit', enabled: false }]);
+  assert.equal(toolset(t).default_config.permission_policy.type, 'always_allow'); // read, glob, grep
+  assert.equal(mcp(t, 'seoul').default_config.permission_policy.type, 'always_allow');
+  assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_ask');
+});
+
+test('plan mode keeps the writing tools off whatever the user allowed before', () => {
+  const t = toolsForMode('plan', ['bash', 'write', 'mcp:web']);
+  assert.ok(toolset(t).configs.every((c) => c.enabled === false));
+  assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_allow');
+});
+
+test('unknown mode throws', () => assert.throws(() => toolsForMode('nope'), /unknown mode/));
 
 test('nextMode cycles within allowed modes', () => {
   assert.equal(nextMode('ask', ['ask', 'auto', 'bypass']), 'auto');
@@ -74,7 +91,7 @@ test('models: three, Sonnet is the default, lookups by id and key', () => {
 });
 
 test('mode names and askable keys', () => {
-  assert.deepEqual(MODES, ['ask', 'auto', 'bypass']);
-  assert.deepEqual(MODE_LABELS, { ask: 'ask permissions', auto: 'auto mode', bypass: 'bypass permissions' });
+  assert.deepEqual(MODES, ['ask', 'auto', 'plan', 'bypass']);
+  assert.deepEqual(MODE_LABELS, { ask: 'ask permissions', auto: 'auto mode', plan: 'plan mode', bypass: 'bypass permissions' });
   assert.deepEqual(ASKABLE, ['bash', 'write', 'edit', 'mcp:web']);
 });

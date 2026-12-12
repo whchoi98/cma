@@ -1,0 +1,110 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T05:58:18.237919Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797055097821",
+    "processed_at": "2026-12-12T05:58:18.237919Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "source": {
+          "data": "iVBORw0KGgo=",
+          "media_type": "image/png",
+          "type": "base64"
+        },
+        "type": "image"
+      },
+      {
+        "text": "이 이미지의 색을 한 단어로 답하세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:58:18.317262Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:58:18.739621Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "빨간색",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:58:19.609414Z"
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 7750,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "output_tokens": 6
+    },
+    "processed_at": "2026-12-12T05:58:19.609420Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797055097821",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:58:19.653266Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T05:58:19.653267Z",
+    "usage": {
+      "active_seconds": 1.415349,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 7750,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "2",
+        "currency": "USD"
+      },
+      "output_tokens": 6,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:58:19.653268Z",
+    "stop_details": null
+  }
+]

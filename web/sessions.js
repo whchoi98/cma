@@ -4,7 +4,8 @@ import { ASKABLE, MODELS, MODES, modelByKey, toolsForMode } from './modes.js';
 import { kstDay } from './store.js';
 import { publicEvent } from './cma.js';
 import { relayStream } from './stream.js';
-import { safeKey } from './files.js';
+import { safeKey, uploadKey } from './files.js';
+import { CUSTOM_TOOL_NAMES, PLAN_TOOL, customResult, messageContent } from './tools.js';
 
 const DEFAULT_TITLE = 'New session';
 const MAX_TITLE = 200;
@@ -13,6 +14,30 @@ const MAX_TEXT = 100_000;
 const MAX_DENY_MESSAGE = 2_000;
 const MAX_ID = 200;
 
+// What one message may carry besides its text. CMA takes a request of about 2 MiB, so the
+// images of one message share 1.5 million base64 characters; the screen shrinks a larger
+// picture before it sends it.
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const MAX_IMAGES = 4;
+const MAX_IMAGE_CHARS = 1_500_000;
+const MESSAGE_BODY_LIMIT = 2 * 1024 * 1024;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const UPLOAD_LIMIT = 10 * 1024 * 1024;
+
+// The images of a message as `{ mediaType, data }`, or null when the list is not valid.
+function imagesOf(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_IMAGES) return null;
+  let chars = 0;
+  for (const image of value) {
+    const data = image?.data;
+    if (!IMAGE_TYPES.includes(image?.mediaType) || typeof data !== 'string' || data === '') return null;
+    chars += data.length;
+    if (chars > MAX_IMAGE_CHARS || data.length % 4 !== 0 || !BASE64.test(data)) return null;
+  }
+  return value.map(({ mediaType, data }) => ({ mediaType, data }));
+}
+
 // The first `max` characters, never half of a surrogate pair.
 const cut = (text, max) => Array.from(text).slice(0, max).join('');
 
@@ -20,6 +45,7 @@ const cut = (text, max) => Array.from(text).slice(0, max).join('');
 const isRunningRefusal = (error) => error?.name === 'CmaError' && error.code === 'invalid' && /session is running/i.test(error.message);
 
 export function registerSessionRoutes(router, { config, store, cma, files, now = Date.now, log }) {
+  const uploadLimit = config.uploadLimitBytes ?? UPLOAD_LIMIT;
   // Every route of one session starts here: a session that is not the caller's answers 404
   // before any call to CMA.
   const owned = (handler) => async (ctx) => {
@@ -37,6 +63,7 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
       askable: ASKABLE,
       mcp: [{ name: 'seoul' }, { name: 'web' }],
       regions: { app: config.region, webSearch: config.webSearchRegion },
+      attach: { images: MAX_IMAGES, imageChars: MAX_IMAGE_CHARS, uploadBytes: files?.put ? uploadLimit : 0 },
     });
   });
 
@@ -97,17 +124,60 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
     await store.updateSession(user, record.id, { toolsDirty: false });
   }
 
+  // The agent learns of plan mode from a block added to each message sent in that mode, and
+  // once more from the first message after the user turned it off (tools.js). `planTold`
+  // remembers that the agent has heard of plan mode and not yet that it is over.
   router.post('/api/sessions/:id/messages', owned(async (ctx, record) => {
     const { text } = ctx.body;
-    if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_TEXT) return ctx.error('invalid_request');
+    const images = imagesOf(ctx.body.images);
+    if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_TEXT || !images) return ctx.error('invalid_request');
     if (record.toolsDirty) await applyTools(ctx.user.sub, record);
-    await cma.send(record.id, { type: 'user.message', content: [{ type: 'text', text }] });
-    if (record.title === DEFAULT_TITLE) {
-      // the message is out: a failed title update must not make the client send it again
-      const title = cut(text.trim().replace(/\s+/g, ' '), AUTO_TITLE);
-      await store.updateSession(ctx.user.sub, record.id, { title }).catch((error) => log?.warn('title_update_failed', { session: record.id, error }));
+    const plan = record.mode === 'plan';
+    await cma.send(record.id, { type: 'user.message', content: messageContent({ text, images, plan, planLeft: record.planTold && !plan }) });
+    // the message is out: a failed update of the record must not make the client send it again
+    const patch = {};
+    if (record.planTold !== plan) patch.planTold = plan;
+    if (record.title === DEFAULT_TITLE) patch.title = cut(text.trim().replace(/\s+/g, ' '), AUTO_TITLE);
+    if (Object.keys(patch).length) {
+      await store.updateSession(ctx.user.sub, record.id, patch).catch((error) => log?.warn('record_update_failed', { session: record.id, error }));
     }
     return ctx.json(202, {});
+  }), { limit: MESSAGE_BODY_LIMIT });
+
+  // The answer to a call of one of the custom tools (tools.js). Approving a plan is also a
+  // change of mode: the writing tools come back before the agent reads the approval.
+  router.post('/api/sessions/:id/custom', owned(async (ctx, record) => {
+    const { toolUseId, name, answer = {} } = ctx.body;
+    const valid = typeof toolUseId === 'string' && toolUseId !== '' && toolUseId.length <= MAX_ID
+      && CUSTOM_TOOL_NAMES.includes(name)
+      && answer !== null && typeof answer === 'object' && !Array.isArray(answer);
+    const result = valid ? customResult(name, answer) : null;
+    if (!result) return ctx.error('invalid_request');
+
+    let { mode } = record;
+    if (name === PLAN_TOOL && answer.approve === true) {
+      mode = answer.mode;
+      if (mode === 'plan' || !config.allowedModes.includes(mode)) return ctx.error('invalid_request');
+      try {
+        await cma.updateTools(record.id, toolsForMode(mode, record.allowTools));
+      } catch (error) {
+        if (isRunningRefusal(error)) return ctx.error('session_running');
+        throw error;
+      }
+      // the result says that plan mode is off, so the next message need not
+      await store.updateSession(ctx.user.sub, record.id, { mode, toolsDirty: false, planTold: false });
+    }
+    await cma.send(record.id, { type: 'user.custom_tool_result', custom_tool_use_id: toolUseId, ...result });
+    return ctx.json(202, { mode });
+  }));
+
+  // The name in the session list. CMA keeps the title the session was made with.
+  router.post('/api/sessions/:id/title', owned(async (ctx, record) => {
+    const { title } = ctx.body;
+    if (typeof title !== 'string' || title.trim() === '') return ctx.error('invalid_request');
+    const name = cut(title.trim().replace(/\s+/g, ' '), MAX_TITLE);
+    await store.updateSession(ctx.user.sub, record.id, { title: name });
+    return ctx.json(200, { title: name });
   }));
 
   router.post('/api/sessions/:id/confirm', owned(async (ctx, record) => {
@@ -182,6 +252,21 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
       await pipeline(file.body, ctx.res).catch(() => {});
       return undefined;
     }));
+  }
+
+  if (files?.put) {
+    // A file for the agent: it appears under /mnt/outputs/uploads of the session.
+    router.put('/api/sessions/:id/uploads/:name', owned(async (ctx, record) => {
+      if (!uploadKey(record.id, ctx.params.name) || ctx.body.length === 0) return ctx.error('invalid_request');
+      let saved;
+      try {
+        saved = await files.put(record.id, ctx.params.name, ctx.body);
+      } catch (error) {
+        log?.warn('s3_error', { session: record.id, error });
+        return ctx.error('upstream_error');
+      }
+      return ctx.json(201, saved);
+    }), { body: 'raw', limit: uploadLimit });
   }
 
   router.delete('/api/sessions/:id', owned(async (ctx, record) => {

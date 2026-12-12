@@ -119,7 +119,39 @@ try {
       await open(asking);
       await page.waitForSelector('.ask');
       await capture('-dialog');
+
+      // The screens of the tools the page answers. Each needs the page itself: it is the
+      // page that answers a task list and that shows a question or a plan. Their sessions
+      // are deleted at the end, so every pass sees the same list of sessions.
+      const driven = [];
+      const drive = async (mode, text) => {
+        const { id } = await call('POST', '/api/sessions', { model: 'sonnet', mode });
+        driven.push(id);
+        await page.goto(`${base}/#/s/${id}`);
+        await page.reload();
+        await page.fill('.prompt-box textarea', text);
+        await page.keyboard.press('Enter');
+        return id;
+      };
+      const ended = (id) =>
+        waitFor(async () => (await call('GET', `/api/sessions/${id}`)).status === 'idle' && (await page.locator('.status-line').count()) === 0 && (await page.locator('.row.agent').count()) > 0, 'end of the turn');
+
+      await ended(await drive('auto', '주말 나들이 할 일 정리해줘'));
+      await capture('-todos');
+
+      await drive('ask', '어디로 갈지 질문해줘');
+      await page.waitForSelector('.ask-question');
+      await capture('-question');
+
+      await drive('plan', '성수동 주말 나들이 계획 세워줘');
+      await page.waitForSelector('.ask-plan');
+      await capture('-plan');
+
+      await ended(await drive('auto', '메모 파일 수정해줘'));
+      await page.locator('.diff').last().scrollIntoViewIfNeeded();
+      await capture('-diff');
       await context.close();
+      for (const id of driven) await call('DELETE', `/api/sessions/${id}`);
     }
   }
   console.log(`captured into ${out}`);

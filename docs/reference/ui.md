@@ -17,12 +17,16 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 |---|---|---|
 | Style sheet | `web/ui/styles.css` | Fonts, the colour variables of the dark and the light theme, the frame, the terminal column and the layouts for narrower screens. |
 | Transcript | `web/ui/Transcript.jsx` | The conversation, drawn the way a terminal coding agent prints it. |
-| Prompt | `web/ui/Prompt.jsx` | The prompt box: a text area that grows with its text, with the menu of commands and Skills. |
+| Prompt | `web/ui/Prompt.jsx` | The prompt box: a text area that grows with its text, with the menu of commands and Skills, the files of the session after `@`, the mark of bash mode and the attachments above the box. |
 | Permission dialog | `web/ui/PermissionDialog.jsx` | The question before a tool call that needs the user's yes: what would run, then the choices. |
 | Picker | `web/ui/Picker.jsx` | A list to pick one item from with the keyboard, drawn the way a terminal draws it. |
 | Sidebar | `web/ui/Sidebar.jsx` | The sessions on the left, by day, and under them the screen settings and the signed-in user. |
 | Side panel | `web/ui/SidePanel.jsx` | The panel on the right: the files the agent saved, the Skills it can use and the MCP servers. |
-| Progress line | `web/ui/StatusLine.jsx` | The line above the prompt while the agent works. |
+| Progress line | `web/ui/StatusLine.jsx` | The line above the prompt while the agent works, with the task list under it. |
+| Question dialog | `web/ui/QuestionDialog.jsx` | The questions of `AskUserQuestion`, one at a time: one choice or several, a typed answer, and a way to skip. |
+| Plan dialog | `web/ui/PlanDialog.jsx` | The plan of `ExitPlanMode` with the modes to carry it out in, and a line for what should change. |
+| Lists | `web/ui/Lists.jsx` | The task list (`[x]`, `[ ]`) and the lines of an edit (`-`, `+`), shared by the conversation and the dialogs. |
+| Text line | `web/ui/TextLine.jsx` | One line of typed text inside a dialog: a reason, an answer, what to change in a plan. |
 | Markdown | `web/ui/Markdown.jsx` | The agent's text through react-markdown and remark-gfm. Raw HTML never becomes an element, and links are limited to http and https. |
 | Tool text | `web/ui/format.js` | How tool calls and their results are written on the screen, always as text. |
 | Fonts | `web/ui/fonts/` | The fixed-width `CMA Desk Mono` (subsets of D2Coding), NanumSquare for the frame, and the two licence texts. |
@@ -36,12 +40,15 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 - The frame around the terminal stays plain. A box is one fill and one thin border, and a state is bold text in its colour. There is no accent bar on a side, no card with one thick edge and no pill badge. The page uses the full width of the window.
 - Every Hangul syllable is exactly two cells wide in the terminal column. D2Coding is a Reserved Font Name under the SIL OFL 1.1, so the subsets carry the family name `CMA Desk Mono`; bold Hangul is the regular file drawn bold by the browser (`CMA Desk Mono Wide`).
 - Only the agent's text goes through Markdown. What the user typed and what a tool printed are put on the page as text, never as markup, and there is no inline style because the content security policy does not allow one.
+- A file change is shown before it is allowed and after it is done: an edit as the lines it takes away and puts in, a write as its content, a read as one line that unfolds. A task list is plain text with `[x]` and `[ ]`, and the task in progress is the bold one. An attached image is a text chip (`[Image #1]`), not a thumbnail.
+- A dialog can be answered without a keyboard. On a touch screen the hints about keys are hidden and the question dialog has buttons to confirm and to skip.
 - Dark is the default theme. The light theme follows `prefers-color-scheme` and can be forced with `data-theme`. Narrower windows change the layout at 1100 and 760 pixels, and motion is reduced under `prefers-reduced-motion`.
 
 ### 4. Code Pointers
 - `web/ui/styles.css` -- the comment at the top states the look; then fonts, colour variables, the frame and the media queries
 - `web/ui/Transcript.jsx` -- how each kind of line of the conversation is drawn
 - `web/ui/PermissionDialog.jsx` -- the permission question and its choices
+- `web/ui/QuestionDialog.jsx` and `web/ui/PlanDialog.jsx` -- the dialogs of the custom tools
 - `web/ui/Markdown.jsx` -- the Markdown components and the link rule
 - `web/ui/fonts/README.md` -- what each font file holds and where it comes from
 - `scripts/capture-screens.mjs` -- how the pictures in the screens folder are made
@@ -66,12 +73,16 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 |---|---|---|
 | 스타일시트 | `web/ui/styles.css` | 글꼴, 다크와 라이트 테마의 색 변수, 틀, 터미널 영역, 좁은 화면의 배치를 정의합니다. |
 | 대화 | `web/ui/Transcript.jsx` | 터미널 코딩 에이전트가 출력하는 모양으로 대화를 표시합니다. |
-| 입력 상자 | `web/ui/Prompt.jsx` | 글의 길이에 맞춰 커지는 입력란과 명령, Skill 메뉴가 있습니다. |
+| 입력 상자 | `web/ui/Prompt.jsx` | 글의 길이에 맞춰 커지는 입력란과 명령, Skill 메뉴가 있습니다. `@` 뒤에는 세션의 파일 목록을, bash 모드에서는 `!` 표시를, 상자 위에는 첨부한 것을 보여 줍니다. |
 | 권한 확인 상자 | `web/ui/PermissionDialog.jsx` | 사용자의 허용이 필요한 도구 호출 앞에 묻는 상자입니다. 실행할 내용과 선택지를 보여 줍니다. |
 | 선택 목록 | `web/ui/Picker.jsx` | 키보드로 항목 하나를 고르는 목록이고 터미널 모양으로 표시합니다. |
 | 세션 목록 | `web/ui/Sidebar.jsx` | 왼쪽의 날짜별 세션 목록과 그 아래의 화면 설정, 로그인한 사용자를 표시합니다. |
 | 보조 창 | `web/ui/SidePanel.jsx` | 오른쪽 창입니다. 에이전트가 저장한 파일, 쓸 수 있는 Skills, MCP 서버를 보여 줍니다. |
-| 진행 줄 | `web/ui/StatusLine.jsx` | 에이전트가 일하는 동안 입력 상자 위에 보이는 줄입니다. |
+| 진행 줄 | `web/ui/StatusLine.jsx` | 에이전트가 일하는 동안 입력 상자 위에 보이는 줄입니다. 그 아래에 할 일 목록을 보여 줍니다. |
+| 질문 대화상자 | `web/ui/QuestionDialog.jsx` | `AskUserQuestion`의 질문을 하나씩 보여 줍니다. 하나 고르기, 여러 개 고르기, 직접 입력, 건너뛰기가 있습니다. |
+| 계획 대화상자 | `web/ui/PlanDialog.jsx` | `ExitPlanMode`의 계획과 진행할 모드의 선택지, 바꿀 점을 적는 줄을 보여 줍니다. |
+| 목록 | `web/ui/Lists.jsx` | 할 일 목록(`[x]`, `[ ]`)과 edit가 바꾸는 줄(`-`, `+`)입니다. 대화 기록과 대화상자가 함께 씁니다. |
+| 입력 줄 | `web/ui/TextLine.jsx` | 대화상자 안에서 한 줄을 입력받습니다. 거절하는 이유, 질문의 답, 계획에서 바꿀 점에 씁니다. |
 | Markdown | `web/ui/Markdown.jsx` | 에이전트의 글을 react-markdown과 remark-gfm으로 표시합니다. 글 안의 HTML은 요소로 만들지 않고 링크는 http와 https만 허용합니다. |
 | 도구 표기 | `web/ui/format.js` | 도구 호출과 결과를 화면에 쓰는 방법을 정하고 항상 텍스트로 표시합니다. |
 | 글꼴 | `web/ui/fonts/` | 고정폭 글꼴 `CMA Desk Mono`(D2Coding의 서브셋), 틀에 쓰는 나눔스퀘어, 라이선스 문서 둘이 있습니다. |
@@ -85,12 +96,15 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 - 터미널 주변의 틀은 단순하게 둡니다. 상자는 채움 하나와 가는 테두리 하나이고 상태는 그 색의 굵은 글씨로 표시합니다. 옆면 강조 막대, 한쪽만 굵은 테두리 카드, 알약형 배지는 쓰지 않습니다. 페이지는 창의 폭 전체를 씁니다.
 - 터미널 영역에서 한글 한 자는 정확히 두 칸 폭입니다. D2Coding은 SIL OFL 1.1의 Reserved Font Name이므로 서브셋의 가족 이름은 `CMA Desk Mono`입니다. 굵은 한글은 Regular 파일을 브라우저가 굵게 표시합니다(`CMA Desk Mono Wide`).
 - Markdown으로 표시하는 것은 에이전트의 글뿐입니다. 사용자가 입력한 글과 도구가 출력한 글은 마크업이 아닌 텍스트로 표시합니다. Content Security Policy가 허용하지 않으므로 inline style도 쓰지 않습니다.
+- 파일 변경은 허용하기 전과 끝난 뒤에 보여 줍니다. edit는 빼는 줄과 넣는 줄로, write는 쓸 내용으로, read는 펼칠 수 있는 한 줄로 표시합니다. 할 일 목록은 `[x]`와 `[ ]`를 쓴 텍스트이고 진행 중인 일을 굵게 표시합니다. 첨부한 이미지는 축소 그림이 아니라 글(`[Image #1]`)로 표시합니다.
+- 대화상자는 키보드 없이도 답할 수 있습니다. 터치 화면에서는 키 안내를 숨기고 질문 대화상자에 확인과 건너뛰기 버튼을 둡니다.
 - 기본 테마는 다크입니다. 라이트 테마는 `prefers-color-scheme`을 따르고 `data-theme`으로 고정할 수 있습니다. 창이 좁아지면 폭 1100 픽셀과 760 픽셀에서 배치가 바뀌고 `prefers-reduced-motion`이면 움직임을 줄입니다.
 
 ### 4. 코드 포인터
 - `web/ui/styles.css` -- 첫머리 주석이 화면의 방향을 설명합니다. 이어서 글꼴, 색 변수, 틀, media query가 있습니다
 - `web/ui/Transcript.jsx` -- 대화의 줄 종류마다 표시하는 방법
 - `web/ui/PermissionDialog.jsx` -- 권한 질문과 선택지
+- `web/ui/QuestionDialog.jsx`, `web/ui/PlanDialog.jsx` -- custom tool의 대화상자
 - `web/ui/Markdown.jsx` -- Markdown 컴포넌트와 링크 규칙
 - `web/ui/fonts/README.md` -- 글꼴 파일마다의 내용과 출처
 - `scripts/capture-screens.mjs` -- screens 폴더의 그림을 만드는 방법

@@ -83,6 +83,22 @@ node scripts/smoke.mjs
 - 갱신한 정의는 새로 만드는 세션에 적용된다. 열려 있던 세션에 적용되는지는 확인하지 않았다.
 - 에이전트의 실행 역할은 만들 때만 정해진다. 역할을 바꾸려면 에이전트를 archive하고 새로 만들어야 한다. 그러면 ID가 바뀌므로 `kubectl -n cma-desk rollout restart deployment/cma-desk-web`으로 웹 서버를 다시 시작한다. 웹 서버는 시작할 때 SSM에서 ID를 읽는다.
 - `web/modes.js`를 바꿨으면 웹 서버도 배포한다(`scripts/deploy.sh web`).
+- 화면이 답하는 도구(`web/tools.js`의 `TodoWrite`, `AskUserQuestion`, `ExitPlanMode`)는 에이전트 정의와 웹 서버가 함께 쓴다. 도구를 더하거나 바꿨으면 `agent`를 먼저, `web`을 그다음에 이어서 배포한다. 도구를 쓰는 규칙은 에이전트의 시스템 프롬프트에 있고, 웹 서버는 세션을 만들 때마다 도구 목록을 함께 보낸다. 정의에 없는 custom 도구를 세션의 도구 목록만으로 쓸 수 있는지와 두 단계 사이에 만든 세션의 동작은 확인하지 않았다(`docs/verification/custom-tools.md`). 배포 뒤에 새 세션으로 확인한다.
+
+### 세 단계에 걸친 변경
+
+웹 서버 역할의 권한, 에이전트 정의, 웹 서버를 함께 바꾼 변경(2026-12-12의 첨부와 화면이 답하는 도구)은 이 순서로 배포한다.
+
+```bash
+git commit ...                     # web/의 변경을 커밋해야 web 단계가 배포한다
+scripts/deploy.sh core --dry-run   # 변경 세트에 웹 서버 역할의 정책만 있는지 본다
+scripts/deploy.sh core             # 1. 웹 서버 역할이 outputs/<세션>/uploads/에 쓸 권한
+scripts/deploy.sh agent            # 2. 도구와 시스템 프롬프트
+scripts/deploy.sh web              # 3. 웹 서버와 화면
+scripts/verify-web.sh && scripts/verify-edge.sh
+```
+
+`core`가 먼저여야 새 웹 서버의 파일 올리기가 실패하지 않는다. 권한 없이 웹 서버만 배포하면 올리기 요청이 S3에서 거절되어 화면에 첨부 실패 안내가 나온다. 그림 첨부는 S3를 쓰지 않으므로 영향이 없다.
 
 ## 웹 서버 변경과 배포
 

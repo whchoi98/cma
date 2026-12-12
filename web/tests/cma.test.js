@@ -179,3 +179,22 @@ test('publicEvent leaves out sent_by and keeps every other field', () => {
   assert.equal(publicEvent(plain), plain);
   assert.equal(publicEvent(null), null);
 });
+
+test('publicEvent leaves the bytes of an image out and keeps its type', () => {
+  const events = JSON.parse(readFileSync(new URL('./fixtures/image-input.json', import.meta.url), 'utf8'));
+  const sent = events.find((event) => event.type === 'user.message');
+  assert.equal(sent.content[0].source.data, 'iVBORw0KGgo=', 'the fixture carries image data');
+  const shown = publicEvent(sent);
+  assert.deepEqual(shown.content, [
+    { type: 'image', source: { type: 'base64', media_type: 'image/png' } },
+    { type: 'text', text: '이 이미지의 색을 한 단어로 답하세요.' },
+  ]);
+  assert.equal('sent_by' in shown, false);
+  assert.equal(sent.content[0].source.data, 'iVBORw0KGgo=', 'the input is not changed');
+  // an event with no image keeps its content array as it is
+  const text = { id: 'e2', type: 'user.message', content: [{ type: 'text', text: 'hi' }] };
+  assert.equal(publicEvent(text), text);
+  // content that is not a list is left alone
+  const odd = { id: 'e3', type: 'user.message', content: 'x', sent_by: {} };
+  assert.deepEqual(publicEvent(odd), { id: 'e3', type: 'user.message', content: 'x' });
+});

@@ -81,7 +81,7 @@ for (const [label, make] of Object.entries(implementations)) {
     const { store } = make();
     await store.putSession('alice', session('sesn_1', '2026-12-10T01:00:00.000Z'));
     assert.deepEqual(await store.getSession('alice', 'sesn_1'), {
-      id: 'sesn_1', title: 'title sesn_1', model: 'global.anthropic.claude-sonnet-5-5', mode: 'ask', allowTools: [], toolsDirty: false, createdAt: '2026-12-10T01:00:00.000Z',
+      id: 'sesn_1', title: 'title sesn_1', model: 'global.anthropic.claude-sonnet-5-5', mode: 'ask', allowTools: [], toolsDirty: false, planTold: false, createdAt: '2026-12-10T01:00:00.000Z',
     });
   });
 
@@ -111,8 +111,13 @@ for (const [label, make] of Object.entries(implementations)) {
     await store.updateSession('alice', 'sesn_1', { title: '강남역 혼잡도' });
     await store.updateSession('alice', 'sesn_1', {});
     assert.deepEqual(await store.getSession('alice', 'sesn_1'), {
-      id: 'sesn_1', title: '강남역 혼잡도', model: 'global.anthropic.claude-sonnet-5-5', mode: 'auto', allowTools: ['bash', 'mcp:web'], toolsDirty: true, createdAt: '2026-12-10T01:00:00.000Z',
+      id: 'sesn_1', title: '강남역 혼잡도', model: 'global.anthropic.claude-sonnet-5-5', mode: 'auto', allowTools: ['bash', 'mcp:web'], toolsDirty: true, planTold: false, createdAt: '2026-12-10T01:00:00.000Z',
     });
+    await store.updateSession('alice', 'sesn_1', { planTold: true });
+    assert.equal((await store.getSession('alice', 'sesn_1')).planTold, true);
+    assert.equal((await store.listSessions('alice'))[0].planTold, true);
+    await store.updateSession('alice', 'sesn_1', { planTold: false });
+    assert.equal((await store.getSession('alice', 'sesn_1')).planTold, false);
   });
 
   test(`${label}: updateSession does not create a record for a session that is not the caller's`, async () => {

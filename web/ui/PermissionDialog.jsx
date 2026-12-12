@@ -1,50 +1,28 @@
 // The question before a tool call that needs the user's yes: what would run, then the
 // choices to pick with 1, 2, 3, the arrows and Enter. `No` (or Esc) opens a line for what
 // the agent should do differently; Enter sends it, Esc goes back to the choices.
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { editDiff } from './format.js';
 import { t } from './i18n.js';
+import { DiffLines } from './Lists.jsx';
 import { Picker } from './Picker.jsx';
 import { dialogBody, dialogTitle, toolName } from './permission.js';
+import { TextLine } from './TextLine.jsx';
 
-function Reason({ onSend, onBack }) {
-  const [text, setText] = useState('');
-  const input = useRef(null);
-
-  useEffect(() => {
-    input.current?.focus();
-  }, []);
-
-  function onKeyDown(event) {
-    // Enter that ends a Hangul syllable belongs to the input method
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter') onSend(text);
-    else if (event.key === 'Escape') onBack();
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  return (
-    <>
-      <div className="ask-reason">
-        <span aria-hidden="true">&gt;</span>
-        <input
-          ref={input}
-          type="text"
-          value={text}
-          aria-label={t('permission.reason')}
-          placeholder={t('permission.reason')}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="send"
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
+// What a file tool would change, under the path: the lines of an edit, the whole content
+// of a write. Like the command of a bash call, nothing is left out; a long one scrolls.
+function Change({ pending }) {
+  const input = pending.input ?? {};
+  if (pending.key === 'edit') {
+    const { lines } = editDiff(input.old_string, input.new_string);
+    return lines.length > 0 ? (
+      <div className="ask-detail">
+        <DiffLines lines={lines} />
       </div>
-      <div className="picker-hint">{t('permission.reasonHint')}</div>
-    </>
-  );
+    ) : null;
+  }
+  if (pending.key === 'write' && typeof input.content === 'string' && input.content !== '') return <pre className="ask-call ask-detail">{input.content}</pre>;
+  return null;
 }
 
 // `onChoice(choice, denyMessage)`: 1 yes, 2 yes and don't ask again, 3 no. A tool that
@@ -62,9 +40,10 @@ export function PermissionDialog({ pending, canRemember, onChoice }) {
     <div className="ask" role="dialog" aria-label={title}>
       <div className="ask-title">{title}</div>
       <pre className="ask-call">{dialogBody(pending)}</pre>
+      <Change pending={pending} />
       <div>{t('permission.proceed')}</div>
       {refusing ? (
-        <Reason onSend={(text) => onChoice(3, text)} onBack={() => setRefusing(false)} />
+        <TextLine label={t('permission.reason')} hint={t('permission.reasonHint')} onSend={(text) => onChoice(3, text)} onBack={() => setRefusing(false)} />
       ) : (
         <Picker
           options={options}

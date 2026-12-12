@@ -27,11 +27,11 @@ flowchart LR
 | CloudFront 배포 | 유일한 외부 진입점이다. `/assets/*`와 `/icons/*`만 캐시하고 나머지는 캐시하지 않는다. | `infra/edge.yaml` |
 | VPC origin과 내부 ALB | ALB는 `icn-eks-01` VPC의 private subnet에 있다. 보안 그룹은 CloudFront VPC origin 서비스의 보안 그룹에서 오는 80번 포트만 허용한다. 리스너는 `X-Origin-Verify` 헤더가 맞는 요청만 Pod로 보내고 나머지는 403으로 답한다. | `infra/edge.yaml`, `infra/k8s/web.yaml`, 보안 그룹은 `infra/core.yaml` |
 | `cma-desk-web` Pod | Node.js 웹 서버다. 화면 제공, 로그인 확인, CMA API 호출, 이벤트 스트림의 SSE 전달을 한다. 네임스페이스 `cma-desk`에 복제 2개가 서로 다른 영역에서 실행된다. | `web/`, `infra/k8s/web.yaml` |
-| CMA 에이전트 `cma-desk` | 시스템 프롬프트, 내장 도구, MCP 서버 둘, Skills 폴더를 정의한다. ID는 SSM 파라미터 `/cma-desk/agent-id`에 있다. | `agent/` |
+| CMA 에이전트 `cma-desk` | 시스템 프롬프트, 내장 도구, MCP 서버 둘, 화면이 답하는 도구 셋(`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`), Skills 폴더를 정의한다. ID는 SSM 파라미터 `/cma-desk/agent-id`에 있다. | `agent/`, `web/tools.js` |
 | AgentCore Runtime `cma_desk_runner` | 플랫폼 버전 V2. 세션마다 tool runner 컨테이너 하나를 실행해 `bash`, `read`, `write` 같은 내장 도구를 처리한다. 유휴 시간은 900초다. | `infra/core.yaml`, `runner/` |
 | AgentCore Gateway `cma-desk-seoul` | authorizer `AWS_IAM`. 대상 `seoul`이 기존 Seoul MCP 런타임을 호출한다. | `infra/core.yaml` |
 | AgentCore Gateway `cma-desk-web-search` | 도쿄에 있다. authorizer `AWS_IAM`. 대상 `web`은 Web Search Tool connector다. | `infra/web-search.yaml` |
-| S3 버킷 | `skills/`는 Skill 폴더, `outputs/<세션 ID>/`는 세션 산출물이다. `outputs/`는 7일 뒤 만료된다. | `infra/core.yaml` |
+| S3 버킷 | `skills/`는 Skill 폴더, `outputs/<세션 ID>/`는 세션 산출물이다. 사용자가 올린 파일은 `outputs/<세션 ID>/uploads/`에 저장된다. `outputs/`는 7일 뒤 만료된다. | `infra/core.yaml` |
 | DynamoDB 테이블 | 사용자와 세션 ID의 대응, 제목, 모델, 권한 모드를 저장한다. 대화 내용은 저장하지 않는다. | `infra/core.yaml` |
 | Cognito 사용자 풀 | 가입을 끈 사용자 풀과 공개 클라이언트(authorization code와 PKCE)다. | `infra/core.yaml` |
 
@@ -48,6 +48,9 @@ flowchart LR
 5. CMA는 세션의 모델(global 추론 프로파일)로 추론한다. 모델이 내장 도구를 호출하면 CMA가 AgentCore Runtime의 tool runner 컨테이너에서 실행한다. MCP 도구를 호출하면 CMA가 세션 역할로 게이트웨이를 호출한다(`seoul___<도구>`는 서울 게이트웨이, `web___WebSearch`는 도쿄 게이트웨이).
 6. 권한 확인이 필요한 도구 호출이면 CMA는 세션을 멈추고 기다린다. 화면이 권한 확인 상자를 보여 주고 사용자의 선택을 웹 서버가 `user.tool_confirmation` 이벤트로 보낸다.
 7. tool runner는 `/mnt/skills`(S3 `skills/`, 읽기 전용)의 Skill을 읽고 `/mnt/outputs`(S3 `outputs/<세션 ID>/`)에 산출물을 쓴다. 화면의 Files 영역은 웹 서버를 거쳐 이 폴더의 목록과 파일을 가져온다.
+8. 모델이 화면이 답하는 도구를 호출하면 CMA는 세션을 멈추고 결과를 기다린다. 화면이 답을 만들고 웹 서버가 `user.custom_tool_result` 이벤트로 보낸다("화면이 답하는 도구" 참고).
+
+사용자가 붙인 이미지는 메시지와 같은 요청으로 가고 웹 서버가 `user.message`의 이미지 블록으로 보낸다. 이미지는 S3에 저장되지 않는다. 그 밖의 파일은 웹 서버가 S3 `outputs/<세션 ID>/uploads/`에 저장하고(`PUT /api/sessions/:id/uploads/:name`) 화면이 그 경로(`/mnt/outputs/uploads/<이름>`)를 프롬프트에 적는다.
 
 스트림에는 10초마다 주석 줄이 흐른다. CloudFront의 origin 응답 대기는 60초, ALB의 유휴 시간은 120초다. 스트림이 끊기면 화면이 이벤트 목록(`GET /api/sessions/:id/events`)으로 빠진 부분을 채우고 다시 연다.
 
@@ -55,7 +58,7 @@ flowchart LR
 
 | 역할 | 누가 쓰는지 | 권한 |
 | --- | --- | --- |
-| 웹 서버 역할 | `cma-desk-web` Pod(Pod Identity) | CMA 작업, 이 런타임과 세 추론 프로파일과 `outputs/` 폴더를 쓰는 세션 생성, 두 게이트웨이를 쓰는 세션 생성과 갱신, DynamoDB 테이블, S3 `outputs/`와 `skills/`의 목록과 읽기, SSM 파라미터 읽기, 쿠키 키 읽기. `CreateAnthropicSessionConnection`은 거부한다. |
+| 웹 서버 역할 | `cma-desk-web` Pod(Pod Identity) | CMA 작업, 이 런타임과 세 추론 프로파일과 `outputs/` 폴더를 쓰는 세션 생성, 두 게이트웨이를 쓰는 세션 생성과 갱신, DynamoDB 테이블, S3 `outputs/`와 `skills/`의 목록과 읽기, S3 `outputs/<세션 ID>/uploads/`에 쓰기, SSM 파라미터 읽기, 쿠키 키 읽기. `CreateAnthropicSessionConnection`은 거부한다. |
 | 세션 역할 | Bedrock 서비스가 세션마다 맡는다 | 세 추론 프로파일의 모델 호출, 이 런타임의 `InvokeAgentRuntime`, `StopRuntimeSession`, `GetAgentRuntime`, 두 게이트웨이의 `InvokeGateway`. 태그 `ManagedAgentsExecutionRole=enabled`가 있어야 한다. |
 | tool runner 역할 | 런타임 컨테이너 | ECR pull, 로그 쓰기, 세션 연결, 워크로드 접근 token 발급(`GetWorkloadAccessToken`), 자기 세션의 `outputs/<세션 ID>/` 읽기와 쓰기, `skills/` 읽기. 이 권한이 로그인한 사용자가 `bash`로 쓸 수 있는 권한이므로 더 추가하지 않는다. |
 | 서울 게이트웨이 역할 | 게이트웨이 `cma-desk-seoul` | Seoul MCP 런타임의 `InvokeAgentRuntime` |
@@ -80,9 +83,32 @@ origin 확인 값은 `scripts/deploy.sh rotate-origin`으로 교체한다. 교�
 | --- | --- | --- | --- | --- |
 | ask permissions(기본) | 물어봄 | 허용 | 허용 | 물어봄 |
 | auto mode | CMA가 판단 | 허용 | 허용 | 허용 |
+| plan mode | 꺼짐 | 허용 | 허용 | 물어봄 |
 | bypass permissions | 허용 | 허용 | 허용 | 허용 |
 
 권한 확인 상자의 2번을 고르면 그 도구는 그 세션에서 다시 묻지 않는다. 웹 서버가 세션의 `tools`를 갱신해 적용한다. 세션이 실행 중일 때는 모드를 바꿀 수 없다.
+
+plan mode에서는 세션의 `bash`, `write`, `edit` 도구가 꺼져 있다. 웹 서버는 이 모드에서 보내는 메시지마다 `<system-reminder>` 안내 블록을 붙여 에이전트에게 계획 모드임을 알린다. 에이전트가 `ExitPlanMode`로 계획을 제시하면 화면이 계획과 선택지를 보여 준다. 사용자가 승인하면서 고른 모드로 웹 서버가 세션의 `tools`를 먼저 바꾸고 그 뒤에 승인 결과를 보낸다.
+
+`!`로 시작하는 줄(bash 모드)은 그 명령을 그대로 실행하라는 안내 블록과 함께 보낸다. 화면은 그 줄 바로 다음에 온 `bash` 호출의 명령이 입력한 명령과 같을 때만 권한 확인 없이 허용한다. 명령이 다르면 평소처럼 묻는다. plan mode에서는 bash 모드를 보내지 않는다.
+
+## 화면이 답하는 도구
+
+에이전트 정의에 CMA의 custom tool 세 개가 있다. CMA는 이 도구의 호출을 실행하지 않고 세션을 멈춘 채 결과를 기다리며, 결과는 화면과 웹 서버가 만든다. 에이전트가 읽는 결과 문장은 웹 서버가 쓰고(`web/tools.js`) 화면에는 표시하지 않는다.
+
+| 도구 | 에이전트가 쓰는 때 | 화면이 하는 일 |
+| --- | --- | --- |
+| `TodoWrite` | 세 단계 이상인 일의 할 일 목록을 쓰고 갱신할 때 | 사용자에게 묻지 않고 바로 결과를 보낸다. 목록은 대화 기록과 작업 중 표시줄 아래에 보인다. |
+| `AskUserQuestion` | 요청이 모호해 답에 따라 할 일이 달라질 때 | 질문을 하나씩 보여 주고 고른 답을 보낸다. 직접 입력과 건너뛰기가 있다. |
+| `ExitPlanMode` | plan mode에서 계획을 제시할 때 | 계획과 선택지를 보여 주고 승인이나 수정 요청을 보낸다. |
+
+| 질문 | 계획 승인 |
+| --- | --- |
+| ![질문을 하나씩 보여 주는 상자](screens/desk-1280-dark-question.png) | ![계획과 승인 선택지](screens/desk-1280-light-plan.png) |
+
+샘플 모드의 화면이다. 할 일 목록(`-todos`)과 파일 변경의 diff(`-diff`) 캡처도 `docs/screens/`에 있다.
+
+알아 둘 점은 두 가지다. 같은 세션을 두 탭에서 열어 두면 두 탭이 `TodoWrite` 호출에 각각 결과를 보낸다. CMA는 같은 호출의 두 번째 결과를 오류 없이 받는다(`docs/verification/custom-tools.md`). `TodoWrite`의 결과 전송이 세 번 실패하면 화면은 오류를 보여 주고 더 보내지 않으며 세션은 결과를 기다리는 상태로 남는다. 페이지를 새로 고치면 화면이 결과를 다시 보낸다.
 
 ## PWA의 캐시 범위
 

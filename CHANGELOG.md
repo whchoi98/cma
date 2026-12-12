@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add staged deployment with `scripts/deploy.sh` on the path CloudFront, VPC origin, internal ALB, EKS Pod, with read-only verification scripts and `scripts/cleanup.sh`
 - Add rotation of the origin verification value without refused requests (`scripts/deploy.sh rotate-origin`)
 - Add a sample mode that runs the web server locally without AWS or login
+- Add a task list, multiple-choice questions, and plan mode through three custom tools that the screen answers (`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`)
+- Add bash mode (`!`), file mention (`@`), image attachment, and file upload to the session folder
+- Add the commands `/cost`, `/context`, `/export`, `/copy`, `/rename`, `/theme`, `/config`, `/permissions`, `/todos`, and `/plan`
+- Add a diff view for file edits and a content view for file writes, in the permission dialog and in the transcript
 - Add an API reference, an onboarding guide, reference documents for each implementation layer, and a detailed architecture figure in the README
 
 ### Changed
@@ -35,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Limit the tool runner's session connection to its own session
+- Limit the web server's write access in the data bucket to the upload folder of each session
 - Block commits that hold an environment identifier with `scripts/check-identifiers.sh` in the pre-commit hook
 
 ---
@@ -60,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CloudFront, VPC origin, 내부 ALB, EKS Pod 경로를 `scripts/deploy.sh`로 단계별 배포하는 기능과 읽기 전용 확인 스크립트, `scripts/cleanup.sh` 추가
 - 요청 거절 없이 origin 확인 값을 교체하는 기능 추가(`scripts/deploy.sh rotate-origin`)
 - AWS와 로그인 없이 웹 서버를 로컬에서 실행하는 샘플 모드 추가
+- 화면이 답하는 custom tool 세 개(`TodoWrite`, `AskUserQuestion`, `ExitPlanMode`)로 할 일 목록, 선택형 질문, 계획 모드 추가
+- bash 모드(`!`), 파일 언급(`@`), 이미지 첨부, 세션 폴더로의 파일 업로드 추가
+- 명령 `/cost`, `/context`, `/export`, `/copy`, `/rename`, `/theme`, `/config`, `/permissions`, `/todos`, `/plan` 추가
+- 권한 확인 상자와 대화 기록에 파일 edit의 diff 표시와 write의 내용 표시 추가
 - API 참조, 온보딩 안내, 구현 계층별 참조 문서, README의 상세 아키텍처 그림 추가
 
 ### Changed
@@ -69,4 +78,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - tool runner의 세션 연결 권한을 자기 세션으로 제한
+- 데이터 버킷에서 웹 서버의 쓰기 권한을 세션별 업로드 폴더로 제한
 - pre-commit hook의 `scripts/check-identifiers.sh`로 환경 식별자가 든 커밋 차단

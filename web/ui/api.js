@@ -17,13 +17,14 @@ export function setUnauthorizedHandler(handler) {
   unauthorized = handler;
 }
 
-async function request(method, path, body) {
+// `raw` is the content type of a body that is sent as it is; without it the body is JSON.
+async function request(method, path, body, raw) {
   const headers = {};
   if (method !== 'GET') headers['X-CMA-Desk'] = '1';
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined) headers['Content-Type'] = raw ?? 'application/json';
   let response;
   try {
-    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin' });
+    response = await fetch(path, { method, headers, body: body === undefined || raw ? body : JSON.stringify(body), credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, 'network');
   }
@@ -45,7 +46,15 @@ export const listSessions = () => request('GET', '/api/sessions');
 export const createSession = ({ model, mode }) => request('POST', '/api/sessions', { model, mode });
 export const getSession = (id) => request('GET', session(id));
 export const getEvents = (id) => request('GET', session(id, '/events'));
-export const sendMessage = (id, text) => request('POST', session(id, '/messages'), { text });
+// `images` are `{ mediaType, data }` with base64 data; other fields of an item stay here.
+export const sendMessage = (id, text, images = []) =>
+  request('POST', session(id, '/messages'), images.length > 0 ? { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) } : { text });
+// The answer to a call of a custom tool (custom.js writes the body). An approved plan
+// answers with the mode the session is in from then on.
+export const custom = (id, body) => request('POST', session(id, '/custom'), body);
+export const rename = (id, title) => request('POST', session(id, '/title'), { title });
+// Saves a file where the agent reads it. `file` is a File or a Blob, sent as it is.
+export const uploadFile = (id, name, file) => request('PUT', session(id, `/uploads/${encodeURIComponent(name)}`), file, 'application/octet-stream');
 export const confirm = (id, body) => request('POST', session(id, '/confirm'), body);
 export const interrupt = (id) => request('POST', session(id, '/interrupt'), {});
 export const setMode = (id, mode) => request('POST', session(id, '/mode'), { mode });

@@ -2,6 +2,7 @@
 // be shown and tested without AWS. It has the methods of createCma (cma.js).
 import { readFileSync } from 'node:fs';
 import { CmaError, STREAM_READY } from './cma.js';
+import { openedFile, uploadKey } from './files.js';
 import { createMemoryStore } from './store.js';
 
 const AGENT = 'cma-desk';
@@ -26,6 +27,31 @@ function policyOf(tools, event) {
   return set?.default_config?.permission_policy?.type ?? 'always_allow';
 }
 
+// Plan mode turns the writing tools off (modes.js).
+const planMode = (tools) => tools.find((tool) => tool.type === 'agent_toolset_20260401')?.configs?.some((config) => config.name === 'bash' && config.enabled === false) === true;
+
+// `{name}` in a string of the script, for the names in `vars`; other braces stay.
+function fill(value, vars) {
+  if (typeof value === 'string') return value.replace(/\{([a-z]+)\}/g, (whole, name) => (Object.hasOwn(vars, name) ? vars[name] : whole));
+  if (Array.isArray(value)) return value.map((item) => fill(item, vars));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item, vars)]));
+  return value;
+}
+
+// The answers in the result of an AskUserQuestion call (tools.js writes them as "question"="answer"
+// pairs), as a Markdown list.
+function answerList(text) {
+  const lines = [];
+  for (const [, question, answer] of String(text).matchAll(/("(?:[^"\\]|\\.)*")=("(?:[^"\\]|\\.)*")/g)) {
+    try {
+      lines.push(`- **${JSON.parse(question)}** ${JSON.parse(answer)}`);
+    } catch {
+      // not a pair this file can read
+    }
+  }
+  return lines.join('\n');
+}
+
 // `session.usage` carries the running total of the session, not the cost of one turn.
 const noUsage = () => ({
   active_seconds: 0,
@@ -47,10 +73,15 @@ function addUsage(total, part) {
   total.list_cost.amount = String(Number(total.list_cost.amount) + Number(part.list_cost.amount));
 }
 
-// script: { turns: [{ name, events, usage, confirm?: { allow: { events, usage }, deny: { events, usage } } }] }.
+// script: { turns: [part], special?: { plan, image, bash, <name>: part with `match` } }, where a
+// part is { events, usage, confirm?: { allow: part, deny: part }, after?: { ok: part, error: part } }.
 // Each user message replays the next turn (the list starts over after the last one), one
-// frame every frameMs. A turn with `confirm` stops at its tool call until the confirmation
-// comes, unless the session's tools allow that tool.
+// frame every frameMs. A part with `confirm` ends in a tool call and stops there until the
+// confirmation comes, unless the session's tools allow that tool. A part with `after` ends
+// in a custom tool call, which always waits for its result.
+// A special turn takes no place in that order: `plan` answers every message of a session in
+// plan mode, `image` a message with an image, `bash` a line that starts with "!", and one
+// with `match` a message that holds one of those words.
 export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now } = {}) {
   if (!Array.isArray(script?.turns) || script.turns.length === 0) throw new Error('the sample script has no turns');
   const sessions = new Map();
@@ -83,7 +114,7 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
 
   // The script's events as frames of this session: new ids, references kept, the tool call's
   // permission as the session's tools decide it, and the text of a message as deltas first.
-  function build(session, ids, events, { rejection = '' } = {}) {
+  function build(session, ids, events, vars = {}) {
     const frames = [];
     for (const source of events) {
       const event = structuredClone(source);
@@ -101,9 +132,8 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
           event.evaluation = policy === 'auto' ? { type: 'auto', evaluated_permission: { type: 'allow', reason_code: 'sample' } } : { type: 'always_allow' };
         }
       }
-      for (const block of event.content ?? []) {
-        if (typeof block.text === 'string') block.text = block.text.replace('{rejection}', rejection);
-      }
+      if (event.content) event.content = fill(event.content, { rejection: '', ...vars });
+      if (event.input) event.input = fill(event.input, vars);
       if (event.type === 'agent.message') {
         frames.push({ type: 'event_start', event: { id: event.id, type: event.type } });
         const chars = Array.from(event.content[0].text);
@@ -147,33 +177,76 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
     if (!session.pending && session.queue.length > 0) startTurn(session, session.queue.shift());
   }
 
-  function startTurn(session, content) {
+  // The turn a message replays, and the values its `{name}` marks stand for.
+  function chooseTurn(session, content) {
+    const special = script.special ?? {};
+    const text = content.find((block) => block.type === 'text')?.text ?? '';
+    const images = content.filter((block) => block.type === 'image').length;
+    if (special.plan && planMode(session.tools)) return { turn: special.plan, vars: {} };
+    if (special.image && images > 0) return { turn: special.image, vars: { images: String(images) } };
+    if (special.bash && text.startsWith('!')) return { turn: special.bash, vars: { command: text.slice(1).trim() } };
+    const lower = text.toLowerCase();
+    const matched = Object.values(special).find((turn) => turn.match?.some((word) => lower.includes(word)));
+    if (matched) return { turn: matched, vars: {} };
     const turn = script.turns[session.turn % script.turns.length];
     session.turn += 1;
-    const ids = new Map();
-    const frames = [...running(session), { id: nextId(session), type: 'user.message', content }, ...build(session, ids, turn.events)];
-    const asked = frames.find((frame) => frame.evaluated_permission === 'ask');
-    if (turn.confirm && asked) {
-      session.pending = { turn, ids, toolUseId: asked.id };
-      frames.push(...ending(session, [turn.usage], { type: 'requires_action', event_ids: [asked.id] }));
-    } else if (turn.confirm) {
-      frames.push(...build(session, ids, turn.confirm.allow.events), ...ending(session, [turn.usage, turn.confirm.allow.usage], { type: 'end_turn' }));
-    } else {
-      frames.push(...ending(session, [turn.usage], { type: 'end_turn' }));
+    return { turn, vars: {} };
+  }
+
+  // Plays `head`, then the part and every part after it that needs nobody: it stops at a
+  // tool call the user is asked about and at a custom tool call.
+  function playPart(session, first, ids, vars, head) {
+    const frames = [...head];
+    const usages = [];
+    let stop = { type: 'end_turn' };
+    for (let part = first; part; ) {
+      const built = build(session, ids, part.events, vars);
+      frames.push(...built);
+      usages.push(part.usage);
+      const asked = part.confirm && built.find((frame) => frame.evaluated_permission === 'ask');
+      const custom = part.after && built.find((frame) => frame.type === 'agent.custom_tool_use');
+      const waiting = asked || custom;
+      if (waiting) {
+        session.pending = { kind: asked ? 'confirm' : 'custom', part, ids, vars, toolUseId: waiting.id };
+        stop = { type: 'requires_action', event_ids: [waiting.id] };
+        break;
+      }
+      part = part.confirm?.allow;
     }
+    frames.push(...ending(session, usages, stop));
     play(session, frames);
+  }
+
+  function startTurn(session, content) {
+    const { turn, vars } = chooseTurn(session, content);
+    playPart(session, turn, new Map(), vars, [...running(session), { id: nextId(session), type: 'user.message', content }]);
   }
 
   function confirm(session, event) {
     const { pending } = session;
     const known = event.result === 'allow' || event.result === 'deny';
-    if (!pending || session.status !== 'idle' || event.tool_use_id !== pending.toolUseId || !known) throw invalid('no tool call is waiting for this confirmation');
+    if (pending?.kind !== 'confirm' || session.status !== 'idle' || event.tool_use_id !== pending.toolUseId || !known) throw invalid('no tool call is waiting for this confirmation');
     session.pending = null;
-    const branch = pending.turn.confirm[event.result];
     const echo = { id: nextId(session), type: 'user.tool_confirmation', tool_use_id: event.tool_use_id, result: event.result };
     if (event.result === 'deny' && event.deny_message) echo.deny_message = event.deny_message;
     const rejection = echo.deny_message ? ` Rejection message: ${echo.deny_message}` : '';
-    play(session, [echo, ...running(session), ...build(session, pending.ids, branch.events, { rejection }), ...ending(session, [branch.usage], { type: 'end_turn' })]);
+    playPart(session, pending.part.confirm[event.result], pending.ids, { ...pending.vars, rejection }, [echo, ...running(session)]);
+  }
+
+  // The result of the custom tool call the turn waits on. Like CMA, a second result for a
+  // call that has one is taken without an error and changes nothing.
+  function customResult(session, event) {
+    const { pending } = session;
+    const id = event.custom_tool_use_id;
+    if (session.answered.has(id)) return;
+    if (pending?.kind !== 'custom' || session.status !== 'idle' || id !== pending.toolUseId) throw invalid('no custom tool call is waiting for this result');
+    session.pending = null;
+    session.answered.add(id);
+    const content = typeof event.content === 'string' ? textBlock(event.content) : structuredClone(event.content ?? []);
+    const isError = event.is_error === true;
+    const echo = { id: nextId(session), type: 'user.custom_tool_result', content, is_error: isError, custom_tool_use_id: id };
+    const answer = answerList(content.map((block) => block.text ?? '').join('\n'));
+    playPart(session, pending.part.after[isError ? 'error' : 'ok'], pending.ids, { ...pending.vars, answer }, [echo, ...running(session)]);
   }
 
   // Stops the turn at once: tool calls without a result are closed as interrupted.
@@ -195,7 +268,7 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
     async createSession({ model, tools, title }) {
       created += 1;
       const id = `sesn_sample${String(created).padStart(4, '0')}${Math.floor(now()).toString(36)}`;
-      sessions.set(id, { id, model, title, tools, status: 'idle', events: [], subscribers: new Set(), open: new Map(), usage: noUsage(), queue: [], turn: 0, counter: 0, run: null, pending: null });
+      sessions.set(id, { id, model, title, tools, status: 'idle', events: [], subscribers: new Set(), open: new Map(), usage: noUsage(), queue: [], turn: 0, counter: 0, run: null, pending: null, answered: new Set() });
       return { id, status: 'idle' };
     },
 
@@ -226,6 +299,8 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
         else startTurn(session, event.content);
       } else if (event?.type === 'user.tool_confirmation') {
         confirm(session, event);
+      } else if (event?.type === 'user.custom_tool_result') {
+        customResult(session, event);
       } else if (event?.type === 'user.interrupt') {
         interrupt(session);
       } else {
@@ -286,12 +361,42 @@ const SAMPLE_SKILLS = [
   { name: 'seoul-report', description: '사용자가 보고서나 파일로 정리해 달라고 할 때 서울 데이터 조회 결과와 웹 검색 결과를 정해진 구성의 Markdown, HTML 보고서로 만들어 /mnt/outputs에 저장한다.' },
 ];
 
+// Uploaded files, kept in memory by the key they would have in S3. Nothing else is listed:
+// the sample agent writes no files.
+function createSampleFiles({ now = Date.now } = {}) {
+  const saved = new Map();
+  const prefixOf = (sessionId) => `outputs/${sessionId}/`;
+  return {
+    async list(sessionId) {
+      const prefix = prefixOf(sessionId);
+      return [...saved].filter(([key]) => key.startsWith(prefix)).map(([key, file]) => ({ name: key.slice(prefix.length), size: file.bytes.length, modified: file.modified }));
+    },
+    async open(sessionId, relPath) {
+      let path;
+      try {
+        path = decodeURIComponent(relPath);
+      } catch {
+        return null;
+      }
+      const file = saved.get(`${prefixOf(sessionId)}${path}`);
+      return file ? openedFile(path.slice(path.lastIndexOf('/') + 1), [file.bytes], file.bytes.length) : null;
+    },
+    async put(sessionId, name, bytes) {
+      const key = uploadKey(sessionId, name);
+      if (!key) return null;
+      saved.set(key, { bytes: Buffer.from(bytes), modified: new Date(now()).toISOString() });
+      const path = key.slice(prefixOf(sessionId).length);
+      return { name: path, path: `/mnt/outputs/${path}`, size: bytes.length };
+    },
+  };
+}
+
 // What index.js gives the server when DATA_MODE=sample: nothing here calls AWS.
 export function createSampleDependencies(options) {
   return {
     cma: createSampleCma(loadSampleScript(), options),
     store: createMemoryStore(),
-    files: { list: async () => [], open: async () => null },
+    files: createSampleFiles(options),
     skills: { list: async () => SAMPLE_SKILLS.map((skill) => ({ ...skill })) },
   };
 }

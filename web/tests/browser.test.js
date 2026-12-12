@@ -315,7 +315,7 @@ browserTest('choice 2 lets the next call of the same tool pass without a dialog'
   assert.deepEqual(calls.map((event) => event.evaluated_permission), ['ask', 'allow']);
 });
 
-browserTest('shift+tab cycles ask permissions, auto mode, bypass permissions', async (t) => {
+browserTest('shift+tab cycles ask permissions, auto mode, plan mode, bypass permissions', async (t) => {
   const { fast } = env;
   const { page } = await openPage(t, fast);
   const mode = page.locator('.mode-switch');
@@ -324,7 +324,11 @@ browserTest('shift+tab cycles ask permissions, auto mode, bypass permissions', a
   assert.equal(await mode.innerText(), 'auto mode');
   assert.equal(await page.locator('.mode-switch.is-warn').count(), 0);
   await page.keyboard.press('Shift+Tab');
+  assert.equal(await mode.innerText(), 'plan mode');
+  assert.equal(await page.locator('.mode-switch.is-plan').count(), 1);
+  await page.keyboard.press('Shift+Tab');
   assert.equal(await mode.innerText(), 'bypass permissions');
+  assert.equal(await page.locator('.mode-switch.is-plan').count(), 0);
   assert.equal(await page.locator('.mode-switch.is-warn').count(), 1);
   await page.keyboard.press('Shift+Tab');
   assert.equal(await mode.innerText(), 'ask permissions');
@@ -358,7 +362,7 @@ browserTest('esc while working interrupts and the working line disappears', asyn
   await slow.idle(id);
   await sleep(600);
   assert.equal(await page.locator('.row.agent').count(), 1, 'the answer never came');
-  assert.equal(await page.locator('.prompt-action').getAttribute('aria-label'), 'Send');
+  assert.equal(await page.locator('.prompt-action').last().getAttribute('aria-label'), 'Send');
   assert.ok((await slow.events(id)).some((event) => event.type === 'user.interrupt'));
 });
 
@@ -755,4 +759,386 @@ browserTest('the service worker serves the app shell and leaves /api/* to the ne
   assert.equal(manifest.cache, 'no-cache');
   assert.equal(manifest.body.display, 'standalone');
   assert.equal(manifest.body.name, 'CMA Desk');
+});
+
+// ---- the parts that follow a terminal coding agent: tasks, questions, plans, bash mode,
+// ---- file changes, attachments and the commands around them
+
+// A session nothing was said in yet.
+const fresh = async (server, mode = 'ask') => (await server.call('POST', '/api/sessions', { model: 'sonnet', mode })).data.id;
+const results = async (server, id) => (await server.events(id)).filter((event) => event.type === 'user.custom_tool_result');
+const resultText = (event) => event.content.map((block) => block.text).join('');
+
+browserTest('the task list is answered by the page, shown under the working line and kept in the transcript', async (t) => {
+  const { slow } = env;
+  const id = await fresh(slow, 'auto');
+  const { page, errors } = await openPage(t, slow, { path: `/#/s/${id}` });
+
+  await send(page, '주말 나들이 할 일 정리해줘');
+  // while the turn runs the list stands under the working line, the task in progress in bold
+  const active = page.locator('.status-todos .todo.is-active');
+  await active.waitFor();
+  assert.equal(await active.locator('.todo-text').evaluate((node) => getComputedStyle(node).fontWeight), '700');
+  assert.match(await page.locator('.status-todos').innerText(), /\[ \]/);
+  assert.equal(await styled(page), 0);
+
+  await settled(page, slow, 2);
+  assert.equal(await page.locator('.ask').count(), 0, 'no dialog for the task list');
+  const rows = page.locator('.row.custom');
+  assert.equal(await rows.count(), 4);
+  assert.deepEqual(await rows.evaluateAll((list) => list.map((row) => row.classList.contains('is-done'))), [true, true, true, true]);
+  assert.equal(await rows.first().locator('.tool-label').innerText(), 'Update Todos');
+  const last = rows.last().locator('.todo');
+  assert.ok((await last.count()) >= 3);
+  assert.equal(await rows.last().locator('.todo.is-done').count(), await last.count(), 'every task is done at the end');
+  assert.match(await last.first().innerText(), /^\[x\]/);
+  assert.equal(await last.first().locator('.todo-text').evaluate((node) => getComputedStyle(node).textDecorationLine), 'line-through');
+  // each call got one result, and none of the sentences for the agent is on the screen
+  assert.equal((await results(slow, id)).length, 4);
+  assert.doesNotMatch(await page.locator('.transcript').innerText(), /Todos have been modified/);
+  assert.deepEqual(errors, []);
+});
+
+browserTest('a question dialog asks one question at a time and sends the answers to the agent', async (t) => {
+  const { fast } = env;
+  const id = await fresh(fast);
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}` });
+
+  await send(page, '어디로 갈지 질문해줘');
+  const ask = page.locator('.ask');
+  await ask.waitFor();
+  assert.equal(await ask.getAttribute('aria-label'), 'Question');
+  assert.equal(flat(await ask.locator('.ask-title').innerText()), '지역 1 of 2');
+  assert.equal(await ask.locator('.ask-question').innerText(), '어느 지역을 볼까요?');
+  assert.deepEqual((await ask.locator('.option').allInnerTexts()).map(flat), [
+    '❯ 1. 성수동 성수카페거리와 연무장길 주변',
+    '2. 홍대 홍대입구역과 연남동 주변',
+    '3. 잠실 잠실 관광특구와 석촌호수 주변',
+    '4. Other',
+  ]);
+  assert.equal(await box(page).count(), 0, 'the question has taken the place of the prompt');
+  assert.match(await page.locator('.row.custom').last().getAttribute('class'), /\bis-asking\b/);
+  assert.equal(await styled(page), 0);
+
+  await page.keyboard.press('2');
+  await page.waitForFunction(() => document.querySelector('.ask-question')?.textContent === '어떤 정보를 함께 볼까요?');
+  assert.equal(flat(await ask.locator('.ask-title').innerText()), '정보 2 of 2');
+  const confirm = ask.locator('.ask-action', { hasText: 'Confirm' });
+  assert.equal(await confirm.isDisabled(), true, 'nothing is checked yet');
+  await page.keyboard.press('1');
+  await page.keyboard.press('3');
+  assert.deepEqual(await ask.locator('.option').evaluateAll((list) => list.map((option) => option.getAttribute('aria-selected'))), ['true', 'false', 'true', 'false']);
+  await page.keyboard.press('3'); // a digit unchecks as well
+  await page.keyboard.press('3');
+  await page.keyboard.press('Enter');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 2);
+
+  const [sent] = await results(fast, id);
+  assert.match(resultText(sent), /"어느 지역을 볼까요\?"="홍대", "어떤 정보를 함께 볼까요\?"="혼잡도, 행사"/);
+  const row = page.locator('.row.custom').last();
+  assert.match(await row.getAttribute('class'), /\bis-done\b/);
+  assert.deepEqual(await row.locator('.qa-answer').allInnerTexts(), ['홍대', '혼잡도, 행사']);
+  assert.doesNotMatch(await row.innerText(), /User has answered/);
+  assert.match(await page.locator('.row.agent').last().innerText(), /홍대/);
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+  assert.deepEqual(errors, []);
+});
+
+browserTest('a question takes a typed answer, and esc skips the question so the agent goes on', async (t) => {
+  const { fast } = env;
+  const [typed, skipped] = await Promise.all([fresh(fast), fresh(fast)]);
+  const { page } = await openPage(t, fast, { path: `/#/s/${typed}` });
+  const ask = page.locator('.ask');
+
+  await send(page, '질문해줘');
+  await ask.waitFor();
+  await page.keyboard.press('4');
+  const line = ask.locator('.ask-reason input');
+  await line.waitFor();
+  await line.fill('강남');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.ask-question')?.textContent === '어떤 정보를 함께 볼까요?');
+  await page.keyboard.press('2');
+  await page.keyboard.press('4'); // Other in a multi-select: a typed item next to the checked one
+  await line.waitFor();
+  await line.fill('주차');
+  await page.keyboard.press('Enter');
+  await ask.locator('.option', { hasText: 'Other: 주차' }).waitFor();
+  await ask.locator('.ask-action', { hasText: 'Confirm' }).click();
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 2);
+  assert.match(resultText((await results(fast, typed))[0]), /"어느 지역을 볼까요\?"="강남", "어떤 정보를 함께 볼까요\?"="날씨, 주차"/);
+
+  await page.goto(`${fast.base}/#/s/${skipped}`);
+  await box(page).waitFor();
+  await send(page, '질문해줘');
+  await ask.waitFor();
+  await page.keyboard.press('Escape');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 2);
+  const [sent] = await results(fast, skipped);
+  assert.equal(sent.is_error, true);
+  assert.equal(await page.locator('.row.custom .qa-answer').count(), 0);
+  assert.match(await page.locator('.row.custom').last().innerText(), /Not answered/);
+});
+
+browserTest('at 390px a question is answered by touch alone', async (t) => {
+  const { fast } = env;
+  const id = await fresh(fast);
+  const { page } = await openPage(t, fast, { path: `/#/s/${id}`, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await box(page).fill('질문해줘');
+  await page.locator('.prompt-action').last().tap();
+  const ask = page.locator('.ask');
+  await ask.waitFor();
+  await ask.locator('.option', { hasText: '잠실' }).tap();
+  await page.waitForFunction(() => document.querySelector('.ask-question')?.textContent === '어떤 정보를 함께 볼까요?');
+  await ask.locator('.option', { hasText: '날씨' }).tap();
+  // the line about digits, Enter and Esc is for a keyboard
+  assert.equal(await ask.locator('.picker-hint').isVisible(), false);
+  const confirm = ask.locator('.ask-action', { hasText: 'Confirm' });
+  const size = await confirm.boundingBox();
+  assert.ok(size.height >= 44, `a finger needs 44px, the button has ${size.height}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'nothing is wider than the phone');
+  await confirm.tap();
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 2);
+  assert.match(resultText((await results(fast, id))[0]), /="잠실", "어떤 정보를 함께 볼까요\?"="날씨"/);
+});
+
+browserTest('plan mode: the plan is approved into a mode, or sent back with what should change', async (t) => {
+  const { fast } = env;
+  const [approved, refused] = await Promise.all([fresh(fast, 'plan'), fresh(fast, 'plan')]);
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${approved}` });
+  const mode = page.locator('.mode-switch');
+  await page.waitForFunction(() => document.querySelector('.mode-switch')?.textContent === 'plan mode');
+  const ask = page.locator('.ask');
+
+  await send(page, '성수동 주말 나들이 계획 세워줘');
+  await ask.waitFor();
+  assert.equal(await ask.getAttribute('aria-label'), 'Plan');
+  assert.ok((await ask.locator('.ask-plan').innerText()).length > 40, 'the plan is in the dialog');
+  assert.deepEqual((await ask.locator('.option').allInnerTexts()).map(flat), [
+    '❯ 1. Yes, in auto mode',
+    '2. Yes, and ask before each command and file change',
+    '3. Yes, without permission checks',
+    '4. No, keep planning (esc)',
+  ]);
+  assert.equal(await styled(page), 0);
+
+  // approved with "ask": the mode changes with it, and the first file change is asked about
+  await page.keyboard.press('2');
+  await page.waitForFunction(() => document.querySelector('.ask')?.getAttribute('aria-label') !== 'Plan');
+  await ask.locator('.ask-detail').waitFor();
+  assert.equal(await mode.innerText(), 'ask permissions');
+  assert.equal((await fast.call('GET', `/api/sessions/${approved}`)).data.mode, 'ask');
+  assert.match(await ask.locator('.ask-call').first().innerText(), /\/mnt\/outputs\/seongsu-weekend\.md/);
+  await page.keyboard.press('1');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 3);
+  const outcome = page.locator('.row.custom .plan-outcome');
+  assert.equal(await outcome.innerText(), 'Approved');
+  assert.match(await outcome.getAttribute('class'), /\bis-ok\b/);
+  assert.doesNotMatch(await page.locator('.row.custom').innerText(), /User has approved/);
+
+  // refused: Esc opens the line for what should change, the mode stays
+  await page.goto(`${fast.base}/#/s/${refused}`);
+  await box(page).waitFor();
+  await send(page, '성수동 주말 나들이 계획 세워줘');
+  await ask.waitFor();
+  await page.keyboard.press('Escape');
+  const line = ask.locator('.ask-reason input');
+  await line.waitFor();
+  await line.fill('카페는 빼줘');
+  await page.keyboard.press('Enter');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 2);
+  assert.equal(await mode.innerText(), 'plan mode');
+  assert.match(resultText((await results(fast, refused))[0]), /카페는 빼줘/);
+  assert.match(await page.locator('.plan-outcome').getAttribute('class'), /\bis-no\b/);
+  assert.equal(await page.locator('.plan-feedback').innerText(), '카페는 빼줘');
+  assert.deepEqual(errors, []);
+});
+
+browserTest('a line that starts with ! runs as a command without a second question, but not in plan mode', async (t) => {
+  const { fast } = env;
+  const [id, planning] = await Promise.all([fresh(fast), fresh(fast, 'plan')]);
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}` });
+  const confirms = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/confirm')) confirms.push(request.postDataJSON());
+  });
+
+  await box(page).fill('!ls -la /mnt/outputs');
+  assert.equal(await page.locator('.prompt-box.is-bash').count(), 1);
+  assert.equal(await page.locator('.prompt-mark').innerText(), '!');
+  assert.match(await page.locator('.prompt-foot').innerText(), /bash mode: the line runs as a shell command/);
+  await page.keyboard.press('Enter');
+  await settled(page, fast, 1);
+
+  assert.equal(await page.locator('.ask').count(), 0);
+  assert.equal(confirms.length, 1, 'the page allowed the command the user typed');
+  assert.equal(confirms[0].result, 'allow');
+  const typed = page.locator('.row.user.is-bash');
+  assert.equal(await typed.locator('.gutter').innerText(), '!');
+  assert.equal(await typed.locator('.body').innerText(), 'ls -la /mnt/outputs');
+  const tool = page.locator('.row.tool').last();
+  assert.match(await tool.getAttribute('class'), /\bis-done\b/);
+  assert.match(await tool.innerText(), /ls -la \/mnt\/outputs/);
+  assert.match(await tool.innerText(), /sample mode: nothing ran/);
+  assert.equal(await page.locator('.prompt-box.is-bash').count(), 0);
+  // the line comes back as it was typed
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await box(page).inputValue(), '!ls -la /mnt/outputs');
+
+  await page.goto(`${fast.base}/#/s/${planning}`);
+  await page.waitForFunction(() => document.querySelector('.mode-switch')?.textContent === 'plan mode');
+  await send(page, '!rm -rf /mnt/outputs');
+  await page.waitForFunction(() => document.querySelector('.prompt-foot').innerText.includes('Bash mode does not run in plan mode'));
+  assert.equal(await box(page).inputValue(), '!rm -rf /mnt/outputs', 'the line is still in the box');
+  assert.equal((await fast.events(planning)).filter((event) => event.type === 'user.message').length, 0, 'nothing was sent');
+  assert.deepEqual(errors, []);
+});
+
+browserTest('a file change shows what it writes in the permission dialog and as a diff in the transcript', async (t) => {
+  const { fast } = env;
+  const id = await fresh(fast);
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}` });
+  const ask = page.locator('.ask');
+
+  await send(page, '메모 파일 수정해줘');
+  await ask.waitFor();
+  assert.match(await ask.locator('.ask-call').first().innerText(), /\/mnt\/outputs\/seongsu-note\.md/);
+  assert.ok((await ask.locator('pre.ask-detail').innerText()).length > 10, 'the content to write');
+  await page.keyboard.press('1');
+
+  // the edit: the lines it takes away and the lines it puts in
+  await ask.locator('.diff').waitFor();
+  assert.deepEqual(await ask.locator('.diff-line').evaluateAll((lines) => lines.map((line) => line.className.replace('diff-line', '').trim())), ['is-del', 'is-add', 'is-add', '']);
+  assert.match(await ask.locator('.diff-line.is-del').first().innerText(), /^-/);
+  assert.match(await ask.locator('.diff-line.is-add').first().innerText(), /^\+/);
+  const colour = (selector) => ask.locator(selector).first().evaluate((node) => getComputedStyle(node).color);
+  assert.notEqual(await colour('.diff-line.is-add'), await colour('.diff-line.is-del'));
+  assert.equal(await styled(page), 0);
+  await page.keyboard.press('1');
+  await ask.waitFor({ state: 'detached' });
+  await settled(page, fast, 2);
+
+  const tools = page.locator('.row.tool');
+  assert.equal(await tools.count(), 3); // write, edit, read
+  assert.match(await tools.nth(0).innerText(), /Wrote \d+ lines? to/);
+  assert.equal(await tools.nth(1).locator('.diff-line.is-add').count(), 2);
+  assert.equal(await tools.nth(1).locator('.diff-line.is-del').count(), 1);
+  // what was read stays folded until it is asked for
+  const read = tools.nth(2);
+  assert.match(await read.innerText(), /Read \d+ lines?/);
+  assert.equal(await read.locator('pre.out').count(), 0);
+  await page.keyboard.press('Control+o');
+  await read.locator('pre.out').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+browserTest('an image goes with the message as a chip, and an uploaded file is offered after @', async (t) => {
+  const { fast } = env;
+  const id = await fresh(fast, 'auto');
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}` });
+  const chooser = page.locator('.prompt-box input[type=file]');
+  assert.equal(await page.locator('.prompt-action').first().getAttribute('aria-label'), 'Attach images or files');
+
+  await chooser.setInputFiles([
+    { name: 'shot.png', mimeType: 'image/png', buffer: PNG },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('성수동 메모') },
+  ]);
+  const chips = page.locator('.attachments li');
+  await chips.first().waitFor();
+  assert.match(flat(await chips.first().innerText()), /^\[Image #1\]/);
+  assert.equal(await page.locator('.attachments img').count(), 0, 'a chip is text');
+  // the uploaded file: its path is in the box, and the list after @ knows it
+  await page.waitForFunction(() => document.querySelector('.prompt-box textarea').value.includes('/mnt/outputs/uploads/notes.txt'));
+  assert.equal((await fast.call('GET', `/api/sessions/${id}/files`)).data.files.some((file) => file.name === 'uploads/notes.txt'), true);
+  await box(page).fill('@note');
+  const menu = page.locator('.menu');
+  await menu.waitFor();
+  assert.equal(await menu.getAttribute('aria-label'), 'Files of this session');
+  assert.equal(flat(await menu.locator('li').first().innerText()), '@uploads/notes.txt /mnt/outputs/uploads/notes.txt');
+  await page.keyboard.press('Enter');
+  assert.equal(await box(page).inputValue(), '/mnt/outputs/uploads/notes.txt ');
+  assert.equal(await styled(page), 0);
+
+  // a second picture, taken off again
+  await chooser.setInputFiles([{ name: 'second.png', mimeType: 'image/png', buffer: PNG }]);
+  await page.waitForFunction(() => document.querySelectorAll('.attachments li').length === 2);
+  await page.locator('.attachment-remove').last().click();
+  await page.waitForFunction(() => document.querySelectorAll('.attachments li').length === 1);
+
+  await box(page).fill('이 그림 설명해줘');
+  await page.keyboard.press('Enter');
+  await settled(page, fast, 1);
+  assert.equal(await page.locator('.attachments').count(), 0, 'the chip went with the message');
+  assert.match(await page.locator('.row.user .user-images').innerText(), /1/);
+  assert.match(await page.locator('.row.agent').last().innerText(), /이미지 1장/);
+  const message = (await fast.events(id)).find((event) => event.type === 'user.message');
+  const picture = message.content.find((block) => block.type === 'image');
+  assert.equal(picture.source.type, 'base64');
+  assert.match(picture.source.media_type, /^image\/(png|jpeg|webp)$/);
+  assert.deepEqual(errors, []);
+});
+
+browserTest('a file held over the prompt shows where it will go', async (t) => {
+  const { fast } = env;
+  const { page } = await openPage(t, fast);
+  const drag = (type) =>
+    page.locator('.prompt-box').evaluate((target, name) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['x'], 'a.txt', { type: 'text/plain' }));
+      target.dispatchEvent(new DragEvent(name, { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, type);
+  await drag('dragover');
+  await page.locator('.prompt-box.is-drop').waitFor();
+  assert.equal(await page.locator('.prompt-drop').innerText(), 'Drop to attach');
+  await drag('dragleave');
+  await page.locator('.prompt-box.is-drop').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.prompt-drop').count(), 0);
+});
+
+browserTest('/export saves the conversation, /copy copies the last answer, /rename and /theme change the session and the look', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(2, 'auto');
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}`, permissions: ['clipboard-read', 'clipboard-write'] });
+  await count(page, '.row.agent', 2);
+  const said = () => page.locator('.transcript').innerText();
+
+  const [download] = await Promise.all([page.waitForEvent('download'), send(page, '/export')]);
+  assert.match(download.suggestedFilename(), /\.md$/);
+  const saved = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
+  assert.match(saved, new RegExp(MESSAGES[0].replace('?', '\\?')));
+  assert.match(saved, /get_population/);
+  await page.waitForFunction((name) => document.querySelector('.transcript').innerText.includes(`Saved ${name}`), download.suggestedFilename());
+
+  await send(page, '/copy');
+  await page.waitForFunction(() => document.querySelector('.transcript').innerText.includes('Copied the last answer'));
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /성수/);
+
+  await send(page, '/rename 성수동 나들이');
+  await page.waitForFunction(() => document.querySelector('.transcript').innerText.includes('Renamed to 성수동 나들이'));
+  assert.equal((await fast.call('GET', `/api/sessions/${id}`)).data.title, '성수동 나들이');
+  await page.locator('.sidebar', { hasText: '성수동 나들이' }).waitFor();
+
+  await send(page, '/theme light');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await send(page, '/theme neon');
+  await page.waitForFunction(() => document.querySelector('.transcript').innerText.includes('No such theme: neon'));
+
+  for (const [command, expected] of [
+    ['/todos', /No tasks yet/],
+    ['/context', /Context of the last model request/],
+    ['/permissions', /Shift\+Tab switches the mode/],
+    ['/config', /Images per message/],
+    ['/cost', /\$/],
+  ]) {
+    await send(page, command);
+    await until(async () => expected.test(await said()), `the note of ${command}`);
+  }
+  assert.equal(await styled(page), 0);
+  assert.deepEqual(errors.filter((text) => /Content Security Policy|Refused to/i.test(text)), []);
 });

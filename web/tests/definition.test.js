@@ -38,5 +38,9 @@ test('system prompt covers the rules of the design', () => {
   for (const needle of ['한국어', 'seoul___', 'web___WebSearch', '출처', '/mnt/outputs', '/mnt/workspace', '/mnt/skills']) {
     assert.ok(prompt.includes(needle), `system prompt mentions ${needle}`);
   }
+  // the tools the web app answers, what the server appends to a message, and uploads
+  for (const needle of ['TodoWrite', 'AskUserQuestion', 'ExitPlanMode', '<system-reminder>', '/mnt/outputs/uploads', '[Image #']) {
+    assert.ok(prompt.includes(needle), `system prompt mentions ${needle}`);
+  }
   assert.ok(prompt.length < 6000, 'system prompt stays short');
 });

@@ -21,6 +21,9 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 | Stream connection | `web/ui/connection.js` | Opens the stream, waits for `ready`, reads the events so far, hands on the frames, and opens the stream again when it ends or fails. |
 | Conversation state | `web/ui/state.js` | The pure function `reduce`, from CMA events to what the screen shows. |
 | Slash commands | `web/ui/commands.js` | The local commands of the prompt and `skillMessage`, the message that starts a Skill. |
+| Custom tool answers | `web/ui/custom.js` | What the screen sends for a call of `TodoWrite`, `AskUserQuestion` or `ExitPlanMode`, and what it reads back from a result to show the answers and the outcome of a plan. |
+| Attachments | `web/ui/attach.js` | Splits dropped or pasted files into images and other files, shrinks an image until it fits in a message, and cleans the name of a file to upload. |
+| Export | `web/ui/export.js` | Writes the conversation as Markdown for `/export`. |
 | Settings | `web/ui/settings.js` | Five values under one storage key, `cmad.settings`: language, theme, notifications and the open state of the two side areas. |
 | Strings | `web/ui/i18n.js` | The English and Korean strings of the screen. |
 | PWA | `web/ui/pwa.js` | Service worker registration, install, notifications, the app badge, and a check for a new version every 15 minutes. |
@@ -35,12 +38,15 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 - The service worker keeps the frame and nothing else: no API answer, no stream and nothing of a conversation.
 - The browser remembers five settings under one key and nothing of a conversation. The open session is in the address hash.
 - Rules that can be written as functions live outside the components (`web/ui/keys.js`, `web/ui/permission.js`, `web/ui/progress.js`, `web/ui/format.js`) and are tested with `node --test`. The browser test in `web/tests/browser.test.js` runs only when `CMA_UI_PLAYWRIGHT` names the folder of a Playwright package and is skipped otherwise.
+- The screen answers the calls of the custom tools. A task list is answered without a question, a question or a plan through a dialog, and each answer goes out once the session waits for it, the way a permission answer does. A line typed in bash mode (`!`) is allowed without a second question only when the first `bash` call after it carries exactly the typed command (`typedBashCall` in `web/ui/permission.js`).
+- An image is sent inside the message and is never stored; any other file is uploaded to the session folder and its path is put in the prompt. The list after `@` holds the files of the session.
 
 ### 4. Code Pointers
 - `web/ui/state.js` -- `initialState` and `reduce`
 - `web/ui/connection.js` -- the order of stream, `ready`, list and frames, and the reconnection
 - `web/ui/api.js` -- every call the screen makes to the server
 - `web/ui/commands.js` -- the list of commands and how a typed line is parsed
+- `web/ui/custom.js` -- `answerBody`, `planBody`, `autoAnswers` and `waitsForUser`
 - `web/ui/sw-logic.js` -- `shouldHandle`: what the worker caches and what it leaves to the browser
 - `web/build-ui.mjs` -- the build steps and the placeholders of the page
 - `web/tests/state.test.js` -- the tests of the reducer
@@ -68,6 +74,9 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 | 스트림 연결 | `web/ui/connection.js` | 스트림을 열고 `ready`를 기다린 뒤 지금까지의 이벤트를 읽고 스트림의 이벤트를 넘깁니다. 스트림이 끝나거나 실패하면 다시 엽니다. |
 | 대화 상태 | `web/ui/state.js` | CMA 이벤트에서 화면에 보일 상태를 만드는 순수 함수 `reduce`입니다. |
 | 슬래시 명령 | `web/ui/commands.js` | 입력 상자의 로컬 명령과 Skill을 시작하는 메시지를 만드는 `skillMessage`가 있습니다. |
+| Custom tool 답 | `web/ui/custom.js` | `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` 호출에 화면이 보내는 답을 만들고, 결과에서 사용자의 답과 계획의 처리 결과를 읽어 표시합니다. |
+| 첨부 | `web/ui/attach.js` | 놓거나 붙여 넣은 파일을 이미지와 그 밖의 파일로 나누고, 이미지를 메시지에 들어갈 크기로 줄이고, 업로드할 파일의 이름을 정리합니다. |
+| 내보내기 | `web/ui/export.js` | `/export`가 저장하는 Markdown 대화 기록을 만듭니다. |
 | 설정 | `web/ui/settings.js` | 저장 키 하나(`cmad.settings`)에 값 다섯 개를 둡니다. 언어, 테마, 알림, 양쪽 영역의 열림 상태입니다. |
 | 문구 | `web/ui/i18n.js` | 화면의 영어와 한국어 문구입니다. |
 | PWA | `web/ui/pwa.js` | service worker 등록, 설치, 알림, 앱 배지, 15분마다의 새 버전 확인을 맡습니다. |
@@ -82,12 +91,15 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 - service worker는 앱의 틀만 캐시합니다. API 응답, 스트림, 대화 내용은 캐시하지 않습니다.
 - 브라우저에는 키 하나에 설정 다섯 개만 저장하고 대화 내용은 저장하지 않습니다. 열린 세션은 주소의 hash에 있습니다.
 - 함수로 쓸 수 있는 규칙은 컴포넌트 밖의 모듈(`web/ui/keys.js`, `web/ui/permission.js`, `web/ui/progress.js`, `web/ui/format.js`)에 두고 `node --test`로 테스트합니다. `web/tests/browser.test.js`의 브라우저 테스트는 `CMA_UI_PLAYWRIGHT`가 Playwright 패키지의 폴더를 가리킬 때만 실행되고 그렇지 않으면 건너뜁니다.
+- Custom tool 호출에는 화면이 답합니다. 할 일 목록에는 묻지 않고 답하고 질문과 계획에는 대화상자로 답을 받습니다. 답은 권한 확인의 답과 같이 세션이 기다리는 상태가 된 뒤에 보냅니다. bash 모드(`!`)로 입력한 줄은 그 뒤 첫 `bash` 호출의 명령이 입력한 명령과 같을 때만 다시 묻지 않고 허용합니다(`web/ui/permission.js`의 `typedBashCall`).
+- 이미지는 메시지 안에 넣어 보내고 저장하지 않습니다. 그 밖의 파일은 세션 폴더에 업로드하고 그 경로를 프롬프트에 적습니다. `@` 뒤의 목록에는 세션의 파일이 나옵니다.
 
 ### 4. 코드 포인터
 - `web/ui/state.js` -- `initialState`와 `reduce`
 - `web/ui/connection.js` -- 스트림, `ready`, 목록, 이벤트의 순서와 다시 연결하는 방법
 - `web/ui/api.js` -- 화면이 서버에 보내는 모든 호출
 - `web/ui/commands.js` -- 명령 목록과 입력한 줄을 해석하는 방법
+- `web/ui/custom.js` -- `answerBody`, `planBody`, `autoAnswers`, `waitsForUser`
 - `web/ui/sw-logic.js` -- service worker가 캐시하는 것과 브라우저에 맡기는 것을 정하는 `shouldHandle`
 - `web/build-ui.mjs` -- 빌드 순서와 페이지의 자리 표시자
 - `web/tests/state.test.js` -- reducer의 테스트

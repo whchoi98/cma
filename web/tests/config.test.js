@@ -54,7 +54,7 @@ test('dev auth is refused unless host is 127.0.0.1', () => {
 
 test('ALLOWED_MODELS and ALLOWED_MODES reject unknown values', () => {
   assert.throws(() => loadConfig({ ...sample, ALLOWED_MODELS: 'sonnet,gpt' }), /ALLOWED_MODELS.*gpt/);
-  assert.throws(() => loadConfig({ ...sample, ALLOWED_MODES: 'ask,plan' }), /ALLOWED_MODES.*plan/);
+  assert.throws(() => loadConfig({ ...sample, ALLOWED_MODES: 'ask,yolo' }), /ALLOWED_MODES.*yolo/);
   assert.throws(() => loadConfig({ ...sample, ALLOWED_MODELS: ' , ' }), /ALLOWED_MODELS/);
   const config = loadConfig({ ...sample, ALLOWED_MODELS: 'haiku, sonnet', ALLOWED_MODES: 'ask,auto' });
   assert.deepEqual(config.allowedModels, ['haiku', 'sonnet']);
@@ -68,7 +68,7 @@ test('defaults: port 8080, limit 30, ttl 12, all models and modes', () => {
   assert.equal(config.dailySessionLimit, 30);
   assert.equal(config.sessionTtlHours, 12);
   assert.deepEqual(config.allowedModels, ['opus', 'sonnet', 'haiku']);
-  assert.deepEqual(config.allowedModes, ['ask', 'auto', 'bypass']);
+  assert.deepEqual(config.allowedModes, ['ask', 'auto', 'plan', 'bypass']);
 });
 
 test('numbers and enums are validated', () => {

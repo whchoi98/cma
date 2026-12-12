@@ -1,4 +1,5 @@
-// A strict in-memory S3 for tests: ListObjectsV2 (prefix, delimiter, pages) and GetObject.
+// A strict in-memory S3 for tests: ListObjectsV2 (prefix, delimiter, pages), GetObject and
+// PutObject.
 import { Readable } from 'node:stream';
 
 export function fakeS3(objects = {}, { bucket = 'bucket-x', pageSize = 1000, modified = new Date('2026-12-10T01:02:03Z') } = {}) {
@@ -47,6 +48,11 @@ export function fakeS3(objects = {}, { bucket = 'bucket-x', pageSize = 1000, mod
         }
         const body = Object.assign(Readable.from([data]), { transformToString: async () => data.toString('utf8') });
         return { Body: body, ContentLength: data.length, ContentType: 'binary/octet-stream', LastModified: modified };
+      }
+      if (name === 'PutObjectCommand') {
+        if (typeof input.Key !== 'string' || !Buffer.isBuffer(input.Body)) throw new Error('unexpected put input');
+        s3.objects[input.Key] = input.Body;
+        return {};
       }
       throw new Error(`unexpected command ${name}`);
     },

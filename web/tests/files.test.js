@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFiles, safeKey } from '../files.js';
+import { createFiles, safeKey, uploadKey } from '../files.js';
 import { fakeS3, s3Error } from './helpers/fake-s3.js';
 import { withSession } from './helpers/session-server.js';
 
@@ -203,4 +203,33 @@ test('an S3 failure answers 502 and is logged', async (t) => {
 test('file routes are absent when the server has no file store', async (t) => {
   const s = await withSession(t);
   assert.equal((await s.call('alice', 'GET', `/api/sessions/${s.id}/files`)).status, 404);
+});
+
+test('uploadKey takes one plain file name and puts it under uploads/', () => {
+  assert.equal(uploadKey('sesn_1', '인구 2026.csv'), 'outputs/sesn_1/uploads/인구 2026.csv');
+  assert.equal(uploadKey('sesn_1', 'a..b.tar.gz'), 'outputs/sesn_1/uploads/a..b.tar.gz');
+  // the name is taken as it is: nothing is decoded here
+  assert.equal(uploadKey('sesn_1', '%2e%2e'), 'outputs/sesn_1/uploads/%2e%2e');
+  assert.equal(uploadKey('sesn_1', 'x'.repeat(200)), `outputs/sesn_1/uploads/${'x'.repeat(200)}`);
+  // a name typed on macOS arrives decomposed: the agent would not find it by the composed name
+  assert.equal(uploadKey('sesn_1', '인구.csv'.normalize('NFD')), 'outputs/sesn_1/uploads/인구.csv');
+  for (const name of ['', '.', '..', '.env', '.hidden.csv', 'a/b.csv', '../x', 'a\\b.csv', 'a\0b', 'a\nb.csv', ' ', ' a.csv', 'a.csv ', 'x'.repeat(201), 5, null, undefined]) {
+    assert.equal(uploadKey('sesn_1', name), null, JSON.stringify(name));
+  }
+  for (const id of ['', '../sesn_2', 'a/b', null]) assert.equal(uploadKey(id, 'a.csv'), null, JSON.stringify(id));
+});
+
+test('put writes the bytes as a download-only object and answers the name the agent reads', async () => {
+  const s3 = fakeS3();
+  const files = createFiles({ s3, bucket: 'bucket-x' });
+  const saved = await files.put('sesn_1', '표 1.csv', Buffer.from('a,b\n1,2\n'));
+  assert.deepEqual(saved, { name: 'uploads/표 1.csv', path: '/mnt/outputs/uploads/표 1.csv', size: 8 });
+  const [, input] = s3.calls.find((call) => call[0] === 'PutObjectCommand');
+  assert.equal(input.Key, 'outputs/sesn_1/uploads/표 1.csv');
+  assert.equal(input.ContentType, 'application/octet-stream');
+  assert.equal(input.Body.toString(), 'a,b\n1,2\n');
+  assert.equal((await files.put('sesn_1', '표 2.csv'.normalize('NFD'), Buffer.from('x'))).path, '/mnt/outputs/uploads/표 2.csv');
+  assert.equal(await files.put('sesn_1', '../x', Buffer.from('x')), null);
+  assert.equal(s3.calls.filter((call) => call[0] === 'PutObjectCommand').length, 2);
+  assert.deepEqual((await files.list('sesn_1')).map((file) => file.name), ['uploads/표 1.csv', 'uploads/표 2.csv']);
 });

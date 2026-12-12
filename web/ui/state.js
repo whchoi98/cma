@@ -1,14 +1,18 @@
 // The conversation as the screen shows it, built from CMA events. `reduce` is a pure
 // function, so the stream, the event list after a reconnect and a reload all end in the
 // same state: an event already seen changes nothing.
-import { formatToolLabel, resultText, toolKey } from './format.js';
+import { TODO, todosOf } from './custom.js';
+import { formatToolLabel, resultText, toolKey, userParts } from './format.js';
 
 export function initialState() {
   return {
-    rows: [], // user, agent, tool and notice rows in the order of the conversation
+    rows: [], // user, agent, tool, custom and notice rows in the order of the conversation
     seen: new Set(), // ids of the events applied
     status: 'idle', // idle | running | terminated
     pending: [], // permission questions without an answer: [{ id, key, label, input }]
+    custom: [], // calls of the custom tools without a result: [{ id, name, input }]
+    todos: [], // the task list as the agent last wrote it: [{ content, activeForm, status }]
+    context: null, // tokens of the last model request: { input, cacheRead, cacheWrite, output }
     usage: { input: 0, output: 0, costCents: null, activeSeconds: null },
     turnStartedAt: null, // when the session last started running (ms), null while idle
     turnTokens: 0, // output tokens of the turn that runs, or of the last one
@@ -31,6 +35,7 @@ function patch(draft, index, changes) {
 
 const refreshPending = (draft) => {
   draft.pending = draft.rows.filter((row) => row.kind === 'tool' && row.asking).map(({ id, key, label, input }) => ({ id, key, label, input }));
+  draft.custom = draft.rows.filter((row) => row.kind === 'custom' && !row.settled).map(({ id, name, input }) => ({ id, name, input }));
 };
 
 // A call that waits for the user's answer, unless the answer or the result is already here.
@@ -99,13 +104,20 @@ const HANDLERS = {
       output: draft.usage.output + count(used.output_tokens),
     };
     draft.turnTokens += count(used.output_tokens);
+    // each request carries the whole conversation: the last one is the size of the context
+    draft.context = { input: count(used.input_tokens), cacheRead: count(used.cache_read_input_tokens), cacheWrite: count(used.cache_creation_input_tokens), output: count(used.output_tokens) };
   },
   'user.message'(draft, event) {
-    draft.rows.push({ kind: 'user', id: event.id, text: resultText(event) });
+    const { text, images, bash } = userParts(event);
+    const row = { kind: 'user', id: event.id, text };
+    if (images > 0) row.images = images;
+    if (bash) row.bash = true;
+    draft.rows.push(row);
   },
   'user.interrupt'(draft, event) {
     draft.rows.forEach((row, index) => {
       if (row.kind === 'tool' && row.asking) patch(draft, index, { asking: false, settled: true });
+      if (row.kind === 'custom' && !row.settled) patch(draft, index, { settled: true });
     });
     draft.rows.push(notice(event.id, 'info', 'notice.interrupted'));
   },
@@ -124,6 +136,17 @@ const HANDLERS = {
   'agent.thinking'() {},
   'agent.tool_use': toolUse,
   'agent.mcp_tool_use': toolUse,
+  // A call of a custom tool (custom.js): the web app answers it, not the tool runner.
+  'agent.custom_tool_use'(draft, event) {
+    const input = event.input && typeof event.input === 'object' ? event.input : {};
+    draft.rows.push({ kind: 'custom', id: event.id, name: String(event.name ?? ''), input, result: null, settled: false });
+    if (event.name === TODO) draft.todos = todosOf(input);
+  },
+  'user.custom_tool_result'(draft, event) {
+    const index = lastIndex(draft.rows, event.custom_tool_use_id);
+    if (index < 0 || draft.rows[index].kind !== 'custom') return;
+    patch(draft, index, { result: { text: resultText(event), isError: event.is_error === true }, settled: true });
+  },
 };
 
 function toolUse(draft, event) {

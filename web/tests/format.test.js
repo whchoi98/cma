@@ -11,7 +11,7 @@ test('builtin labels: Bash(cmd), Read(path), Grep(pattern)', () => {
   assert.equal(formatToolLabel(builtin('bash', { command: 'python3 chart.py' })), 'Bash(python3 chart.py)');
   assert.equal(formatToolLabel(builtin('read', { file_path: '/mnt/skills/seoul-chart/SKILL.md' })), 'Read(/mnt/skills/seoul-chart/SKILL.md)');
   assert.equal(formatToolLabel(builtin('write', { file_path: '/mnt/outputs/a.md', content: '# 보고서' })), 'Write(/mnt/outputs/a.md)');
-  assert.equal(formatToolLabel(builtin('edit', { file_path: '/mnt/workspace/a.py', old_string: 'a', new_string: 'b' })), 'Edit(/mnt/workspace/a.py)');
+  assert.equal(formatToolLabel(builtin('edit', { file_path: '/mnt/workspace/a.py', old_string: 'a', new_string: 'b' })), 'Update(/mnt/workspace/a.py)');
   assert.equal(formatToolLabel(builtin('glob', { pattern: '**/*.csv', path: '/mnt/workspace' })), 'Glob(**/*.csv)');
   assert.equal(formatToolLabel(builtin('grep', { pattern: 'TODO', path: '.' })), 'Grep(TODO)');
   assert.equal(formatToolLabel(builtin('web_fetch', { url: 'https://example.com/a' })), 'WebFetch(https://example.com/a)');

@@ -339,7 +339,8 @@ test('a user message with several blocks and a tool confirmation make the right 
     { id: 'sevt_1', type: 'user.message', content: [{ type: 'text', text: '첫 줄' }, { type: 'image', source: {} }, { type: 'text', text: '둘째 줄' }], processed_at: at(0) },
     { id: 'sevt_2', type: 'user.tool_confirmation', tool_use_id: 'sevt_none', result: 'allow', processed_at: at(1) },
   ]);
-  assert.deepEqual(state.rows, [{ kind: 'user', id: 'sevt_1', text: '첫 줄\n[image]\n둘째 줄' }]);
+  // an image is counted, not named in the text
+  assert.deepEqual(state.rows, [{ kind: 'user', id: 'sevt_1', text: '첫 줄\n둘째 줄', images: 1 }]);
 });
 
 test('every frame of the sample script reduces to rows', async () => {

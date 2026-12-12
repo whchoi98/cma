@@ -14,6 +14,10 @@ test('config lists the allowed models and modes', async (t) => {
   assert.deepEqual(res.body.askable, ['bash', 'write', 'edit', 'mcp:web']);
   assert.deepEqual(res.body.mcp, [{ name: 'seoul' }, { name: 'web' }]);
   assert.deepEqual(res.body.regions, { app: 'ap-northeast-2', webSearch: 'ap-northeast-1' });
+  // what the prompt may attach: uploads need the file store, which this server does not have
+  assert.deepEqual(res.body.attach, { images: 4, imageChars: 1_500_000, uploadBytes: 0 });
+  const withFiles = await start(t, { files: { list: async () => [], put: async () => null }, config: { uploadLimitBytes: 4096 } });
+  assert.equal((await withFiles.call('alice', 'GET', '/api/config')).body.attach.uploadBytes, 4096);
   const all = await start(t);
   assert.deepEqual((await all.call('alice', 'GET', '/api/config')).body.models.filter((m) => m.default).map((m) => m.key), ['sonnet']);
 });
@@ -67,7 +71,7 @@ test('create stores the owner record with model, mode and title', async (t) => {
   assert.equal(res.status, 201);
   assert.deepEqual(res.body, { id: 'sesn_1', model: 'haiku', mode: 'auto', title: '가'.repeat(200) });
   assert.deepEqual(s.cma.calls[0], ['createSession', { model: 'global.anthropic.claude-haiku-5-5', tools: toolsForMode('auto'), title: '가'.repeat(200) }]);
-  assert.deepEqual(await s.store.getSession('alice', 'sesn_1'), { id: 'sesn_1', title: '가'.repeat(200), model: 'haiku', mode: 'auto', allowTools: [], toolsDirty: false, createdAt: '2026-12-10T01:00:00.000Z' });
+  assert.deepEqual(await s.store.getSession('alice', 'sesn_1'), { id: 'sesn_1', title: '가'.repeat(200), model: 'haiku', mode: 'auto', allowTools: [], toolsDirty: false, planTold: false, createdAt: '2026-12-10T01:00:00.000Z' });
   const untitled = await s.call('alice', 'POST', '/api/sessions', { model: 'sonnet', mode: 'ask' });
   assert.equal(untitled.body.title, 'New session');
   assert.deepEqual((await s.call('alice', 'GET', '/api/sessions')).body.sessions.map((x) => [x.id, x.model, x.mode]).sort(), [['sesn_1', 'haiku', 'auto'], ['sesn_2', 'sonnet', 'ask']]);

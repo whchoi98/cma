@@ -14,11 +14,24 @@ export class CmaError extends Error {
 // CMA does not replay, so a reader lists the earlier events after this frame, not before.
 export const STREAM_READY = Object.freeze({ type: 'stream.ready' });
 
+const hasImageData = (block) => block?.type === 'image' && block.source && 'data' in block.source;
+
 // An event as the browser may see it. `sent_by` names the caller's role (ARN and unique ID)
-// and is left out; no other field of an event carries an identifier of the account.
+// and is left out; no other field of an event carries an identifier of the account. The
+// bytes of an image the user sent are left out as well: CMA echoes them in every listing,
+// and the screen shows only that an image was attached.
 export function publicEvent(event) {
-  if (!event || typeof event !== 'object' || !('sent_by' in event)) return event;
+  if (!event || typeof event !== 'object') return event;
+  const images = Array.isArray(event.content) && event.content.some(hasImageData);
+  if (!('sent_by' in event) && !images) return event;
   const { sent_by: _sender, ...rest } = event;
+  if (images) {
+    rest.content = event.content.map((block) => {
+      if (!hasImageData(block)) return block;
+      const { data: _bytes, ...source } = block.source;
+      return { ...block, source };
+    });
+  }
   return rest;
 }
 

@@ -16,6 +16,7 @@ export const ERROR_STATUS = Object.freeze({
   not_found: 404,
   invalid_request: 400,
   session_running: 409,
+  too_large: 413,
   daily_limit: 429,
   rate_limited: 429,
   upstream_error: 502,
@@ -23,8 +24,11 @@ export const ERROR_STATUS = Object.freeze({
 });
 
 
+// A request body is kept up to the limit of its route (BODY_LIMIT unless the route names
+// one) and read without being kept for BODY_DRAIN more bytes, so the client gets an answer
+// instead of a reset connection. Past that the connection is closed.
 const BODY_LIMIT = 256 * 1024;
-const BODY_HARD_LIMIT = 8 * 1024 * 1024;
+const BODY_DRAIN = 8 * 1024 * 1024;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 const TYPES = {
@@ -81,33 +85,28 @@ function matchParts(parts, segments) {
 }
 
 // Patterns take `:name` segments and a trailing `*`. A handler is `(ctx) => Promise<void>`.
+// Options of a POST or PUT route: `limit`, the largest body in bytes (BODY_LIMIT when
+// absent), and `body: 'raw'` for a body handed over as a Buffer instead of parsed JSON.
 export function createRouter() {
   const routes = [];
-  const add = (method) => (pattern, handler) => {
-    routes.push({ method, parts: pattern.split('/').slice(1), handler });
+  const add = (method) => (pattern, handler, options = {}) => {
+    routes.push({ method, parts: pattern.split('/').slice(1), handler, options });
   };
   function match(method, pathname) {
     const segments = pathname.split('/').slice(1);
     for (const route of routes) {
       if (route.method !== method) continue;
       const params = matchParts(route.parts, segments);
-      if (params) return { handler: route.handler, params };
+      if (params) return { handler: route.handler, params, options: route.options };
     }
     return null;
   }
   return {
     get: add('GET'),
     post: add('POST'),
+    put: add('PUT'),
     delete: add('DELETE'),
     match,
-    // Runs the matching handler. False when no route matches.
-    async handle(ctx) {
-      const found = match(ctx.req.method, ctx.pathname);
-      if (!found) return false;
-      ctx.params = found.params;
-      await found.handler(ctx);
-      return true;
-    },
   };
 }
 
@@ -130,30 +129,48 @@ function sendText(res, status, text, type = 'text/plain; charset=utf-8') {
   res.end(text);
 }
 
-// The parsed JSON object of the request body ({} when there is none).
-function readJson(req) {
+// The bytes of the request body. A body over `limit` rejects with `tooLarge`.
+function readBody(req, res, limit, tooLarge) {
   return new Promise((resolvePromise, reject) => {
+    const declared = Number(req.headers['content-length']);
+    if (declared > limit) {
+      // answered without reading the body; one far over the limit is not read at all
+      if (declared > limit + BODY_DRAIN) res.setHeader('Connection', 'close');
+      return reject(new HttpError(tooLarge));
+    }
     const chunks = [];
     let size = 0;
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size <= BODY_LIMIT) chunks.push(chunk);
-      else if (size > BODY_HARD_LIMIT) req.destroy();
+      if (size <= limit) chunks.push(chunk);
+      else if (size > limit + BODY_DRAIN) req.destroy();
     });
     req.on('error', reject);
     req.on('close', () => { if (!req.complete) reject(new HttpError('invalid_request')); });
-    req.on('end', () => {
-      if (size > BODY_LIMIT) return reject(new HttpError('invalid_request'));
-      if (size === 0) return resolvePromise({});
-      try {
-        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
-        resolvePromise(value);
-      } catch {
-        reject(new HttpError('invalid_request'));
-      }
-    });
+    req.on('end', () => (size > limit ? reject(new HttpError(tooLarge)) : resolvePromise(Buffer.concat(chunks))));
+    return undefined;
   });
+}
+
+// The parsed JSON object of the request body ({} when there is none).
+async function readJson(req, res, limit) {
+  const bytes = await readBody(req, res, limit, 'invalid_request');
+  if (bytes.length === 0) return {};
+  try {
+    const value = JSON.parse(bytes.toString('utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
+    return value;
+  } catch {
+    throw new HttpError('invalid_request');
+  }
+}
+
+// What a handler finds in ctx.body: nothing for GET and DELETE, the parsed JSON object for
+// POST and PUT, or the bytes when the route asks for them.
+function requestBody(req, res, options) {
+  if (req.method !== 'POST' && req.method !== 'PUT') return undefined;
+  const limit = options.limit ?? BODY_LIMIT;
+  return options.body === 'raw' ? readBody(req, res, limit, 'too_large') : readJson(req, res, limit);
 }
 
 const LOGIN_FAILED_PAGE = `<!doctype html>
@@ -292,22 +309,24 @@ export function createServer({ config, auth, store, cma, files, skills, log, sta
     const user = auth.userFromRequest(req);
     if (!user) return sendError(res, 'unauthorized');
     state.user = user;
-    const changes = req.method === 'POST' || req.method === 'DELETE';
+    const changes = req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE';
     if (changes && !sameSite(req)) return sendError(res, 'forbidden');
+    const found = router.match(req.method, pathname);
+    if (!found) return sendError(res, 'not_found');
     const ctx = {
       req,
       res,
       pathname,
       query,
-      params: {},
+      params: found.params,
       user,
-      body: req.method === 'POST' ? await readJson(req) : undefined,
+      body: await requestBody(req, res, found.options),
       streams: streamRegistry,
       json: (status, value) => sendJson(res, status, value),
       error: (code) => sendError(res, code),
       empty: (status = 204) => { res.writeHead(status); res.end(); },
     };
-    if (!(await router.handle(ctx))) sendError(res, 'not_found');
+    await found.handler(ctx);
     return undefined;
   }
 

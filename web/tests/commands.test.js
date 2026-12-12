@@ -1,20 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMANDS, completions, parseSlash, skillMessage, slashPrefix } from '../ui/commands.js';
-import { STRINGS } from '../ui/i18n.js';
 
 const SKILLS = ['seoul-chart', 'seoul-report', 'model'];
 
-test('the command list is the eleven commands, each with a description in both languages', () => {
-  assert.deepEqual(
-    COMMANDS.map((command) => command.name),
-    ['model', 'clear', 'resume', 'mcp', 'skills', 'usage', 'status', 'help', 'notifications', 'install', 'logout'],
-  );
-  for (const command of COMMANDS) {
-    assert.ok(Object.hasOwn(STRINGS.en, command.descriptionKey), command.descriptionKey);
-    assert.ok(Object.hasOwn(STRINGS.ko, command.descriptionKey), command.descriptionKey);
-  }
-});
+// the list itself is checked in parity.test.js
 
 test('plain text is not a slash command', () => {
   assert.equal(parseSlash('hello', []), null);

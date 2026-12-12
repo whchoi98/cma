@@ -195,7 +195,7 @@ test('a body that is not a JSON object answers 400 invalid_request', async (t) =
 });
 
 test('ctx.error answers the status of each code, and a thrown CmaError is mapped', async (t) => {
-  const codes = { unauthorized: 401, forbidden: 403, not_found: 404, invalid_request: 400, session_running: 409, daily_limit: 429, rate_limited: 429, upstream_error: 502, internal_error: 500 };
+  const codes = { unauthorized: 401, forbidden: 403, not_found: 404, invalid_request: 400, session_running: 409, too_large: 413, daily_limit: 429, rate_limited: 429, upstream_error: 502, internal_error: 500 };
   const s = await start({ routes: (router) => {
     router.get('/api/fail/:code', async (ctx) => ctx.error(ctx.params.code));
     router.get('/api/throw/:code', async (ctx) => { throw Object.assign(new Error('arn detail'), { name: 'CmaError', code: ctx.params.code, status: 400 }); });
@@ -293,4 +293,38 @@ test('router matches named segments and a trailing wildcard', () => {
   assert.equal(router.match('GET', '/api/sessions/x/y'), null);
   assert.equal(router.match('GET', '/api/sessions/%zz'), null);
   assert.equal(router.match('GET', '/api/sessions/x/files/'), null);
+});
+
+test('a route may take a larger JSON body than the default', async (t) => {
+  const s = await start({ routes: (router) => {
+    router.post('/api/big', async (ctx) => ctx.json(200, { length: ctx.body.text.length }), { limit: 1024 * 1024 });
+    router.post('/api/small', async (ctx) => ctx.json(200, {}));
+  } }); t.after(s.close);
+  const body = JSON.stringify({ text: 'x'.repeat(600_000) });
+  const big = await fetch(`${s.base}/api/big`, { method: 'POST', headers: api, body });
+  assert.deepEqual(await big.json(), { length: 600_000 });
+  assert.equal((await fetch(`${s.base}/api/small`, { method: 'POST', headers: api, body })).status, 400);
+  const over = await fetch(`${s.base}/api/big`, { method: 'POST', headers: api, body: JSON.stringify({ text: 'x'.repeat(1024 * 1024) }) });
+  assert.equal(over.status, 400);
+});
+
+test('a PUT route with a raw body gets the bytes, needs the app header and answers 413 over its limit', async (t) => {
+  const s = await start({ routes: (router) => {
+    router.put('/api/blob/:name', async (ctx) => ctx.json(200, { name: ctx.params.name, size: ctx.body.length, first: ctx.body[0] ?? null }), { body: 'raw', limit: 16 });
+  } }); t.after(s.close);
+  const headers = { ...loggedIn, 'x-cma-desk': '1' };
+  const ok = await fetch(`${s.base}/api/blob/a.bin`, { method: 'PUT', headers, body: Buffer.from([7, 8, 9]) });
+  assert.deepEqual(await ok.json(), { name: 'a.bin', size: 3, first: 7 });
+  const empty = await fetch(`${s.base}/api/blob/a.bin`, { method: 'PUT', headers });
+  assert.deepEqual(await empty.json(), { name: 'a.bin', size: 0, first: null });
+  assert.equal((await fetch(`${s.base}/api/blob/a.bin`, { method: 'PUT', headers: loggedIn, body: 'x' })).status, 403);
+  assert.equal((await fetch(`${s.base}/api/blob/a.bin`, { method: 'PUT', headers: { 'x-cma-desk': '1' }, body: 'x' })).status, 401);
+  const large = await fetch(`${s.base}/api/blob/a.bin`, { method: 'PUT', headers, body: Buffer.alloc(17) });
+  assert.equal(large.status, 413);
+  assert.deepEqual(await large.json(), { error: 'too_large' });
+  // a body that does not say its length is cut off at the limit as well
+  const chunks = async function* () { yield Buffer.alloc(10); yield Buffer.alloc(10); };
+  const streamed = await fetch(`${s.base}/api/blob/a.bin`, { method: 'PUT', headers, body: chunks(), duplex: 'half' }).catch((error) => ({ status: error.cause?.code ?? 'failed' }));
+  assert.equal(streamed.status, 413);
+  assert.equal((await fetch(`${s.base}/api/blob/a.bin`, { method: 'POST', headers, body: 'x' })).status, 404);
 });

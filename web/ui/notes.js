@@ -1,6 +1,8 @@
 // What the local commands print into the conversation. A note is a list of blocks:
 // `{ type: 'text', text, level? }`, `{ type: 'heading', text }` and
-// `{ type: 'table', rows: [[left, right]] }`. Nothing here is sent to the agent.
+// `{ type: 'table', rows: [[left, right]] }`, and `{ type: 'todos', todos }` for a task list.
+// Nothing here is sent to the agent.
+import { formatBytes } from './attach.js';
 import { COMMANDS } from './commands.js';
 import { STRINGS, t } from './i18n.js';
 
@@ -16,6 +18,9 @@ const SHORTCUTS = [
   ['Esc', 'help.key.esc'],
   ['/', 'help.key.slash'],
   ['Tab', 'help.key.tab'],
+  ['!', 'help.key.bash'],
+  ['@', 'help.key.file'],
+  ['Ctrl+V', 'help.key.paste'],
   ['Shift+Tab', 'help.key.mode'],
   ['Ctrl+O', 'help.key.expand'],
 ];
@@ -66,6 +71,55 @@ export function mcpNote({ mcp, regions }) {
 export function skillsNote(skills) {
   if (!skills || skills.length === 0) return [text(t('skills.empty'))];
   return [table(skills.map((skill) => [`/${skill.name}`, skill.description ?? ''])), text(t('skills.hint'))];
+}
+
+// `context` is the reducer's: the tokens of the last model request, which carried the whole
+// conversation. No limit is shown: the service does not say what the model's window is.
+export function contextNote(context) {
+  if (!context) return [text(t('context.none'))];
+  const total = context.input + context.cacheRead + context.cacheWrite;
+  return [
+    table([
+      [t('context.total'), t('context.tokens', { n: count(total) })],
+      [t('context.cacheRead'), count(context.cacheRead)],
+      [t('context.cacheWrite'), count(context.cacheWrite)],
+      [t('context.fresh'), count(context.input)],
+      [t('context.output'), count(context.output)],
+    ]),
+    text(t('context.about')),
+  ];
+}
+
+export const todosNote = (todos) => (todos && todos.length > 0 ? [{ type: 'todos', todos }] : [text(t('todos.empty'))]);
+
+const TOOL_NAMES = { bash: 'Bash', write: 'Write', edit: 'Update', 'mcp:web': 'permission.tool.web' };
+const toolLabel = (key) => (Object.hasOwn(TOOL_NAMES, key) ? (TOOL_NAMES[key].includes('.') ? t(TOOL_NAMES[key]) : TOOL_NAMES[key]) : key);
+
+export function permissionsNote({ mode, allowTools = [], modes = [] }) {
+  return [
+    table([
+      [t('status.mode'), modeLabel(mode)],
+      [t('permissions.remembered'), allowTools.length > 0 ? allowTools.map(toolLabel).join(', ') : '-'],
+    ]),
+    heading(t('permissions.modes')),
+    table(modes.map((item) => [modeLabel(item), t(`mode.about.${item}`)])),
+    text(t('permissions.hint')),
+  ];
+}
+
+const LANG_NAMES = { en: 'English', ko: '한국어' };
+
+export function configNote({ settings, attach }) {
+  return [
+    table([
+      [t('settings.lang'), LANG_NAMES[settings.lang] ?? settings.lang],
+      [t('settings.theme'), t(`settings.theme.${settings.theme}`)],
+      [t('settings.notifications'), t(settings.notifications ? 'settings.on' : 'settings.off')],
+      [t('config.images'), String(attach?.images ?? 0)],
+      [t('config.upload'), attach?.uploadBytes > 0 ? formatBytes(attach.uploadBytes) : t('config.noUpload')],
+    ]),
+    text(t('config.hint')),
+  ];
 }
 
 export const unknownNote = (name) => [text(t('cmd.unknown', { name }), 'error')];

@@ -1,15 +1,19 @@
 // The conversation, drawn the way a terminal coding agent prints it: `> ` before the
-// user's input, `● ` before the agent's text and before each tool call, and the result of
-// a call under `⎿`. Everything that comes from a tool or the user is put on the page as
-// text; only the agent's text goes through Markdown.
+// user's input (`! ` before a line of bash mode), `● ` before the agent's text and before
+// each tool call, and the result of a call under `⎿`. Everything that comes from a tool or
+// the user is put on the page as text; only the agent's text, a plan included, goes through
+// Markdown.
 import { memo, useState } from 'react';
-import { labelParts, previewLines, searchResults } from './format.js';
+import { PLAN, QUESTION, TODO, parseAnswers, planOutcome, questionsOf, todosOf } from './custom.js';
+import { editDiff, fileSummary, labelParts, previewLines, searchResults } from './format.js';
 import { getLang, t } from './i18n.js';
+import { DiffLines, TodoList } from './Lists.jsx';
 import { ExternalLink, Markdown } from './Markdown.jsx';
 import { Picker } from './Picker.jsx';
 
 const SHOWN_LINES = 3;
 const SHOWN_RESULTS = 3;
+const SHOWN_DIFF = 8;
 const EXPANDED_LINES = 1000;
 
 export function StartBox({ model }) {
@@ -108,7 +112,47 @@ function toolState(row, running) {
   return running ? 'is-running' : 'is-idle';
 }
 
+// Under a write, an edit or a read that worked: what it did in one line, then the content
+// written, the lines changed, or (expanded only) the text read. The tool's own result line
+// says less than the call's input does.
+function FileResult({ row, summary, expanded, onToggle }) {
+  const line = t(summary.key, summary.vars);
+  if (row.key === 'edit') {
+    const { lines } = editDiff(row.input.old_string, row.input.new_string);
+    const shown = expanded ? lines.slice(0, EXPANDED_LINES) : lines.slice(0, SHOWN_DIFF);
+    return (
+      <>
+        <div>{line}</div>
+        {shown.length > 0 ? <DiffLines lines={shown} /> : null}
+        {lines.length > shown.length ? <More expanded={false} onToggle={onToggle} label={t(expanded ? 'tool.cut' : 'tool.more', { n: lines.length - shown.length })} /> : null}
+      </>
+    );
+  }
+  if (row.key === 'write') {
+    return (
+      <>
+        <div>{line}</div>
+        {typeof row.input.content === 'string' && row.input.content !== '' ? <Output text={row.input.content} expanded={expanded} onToggle={onToggle} /> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <More expanded={expanded} onToggle={onToggle} label={line} />
+      {expanded ? <Output text={row.result.text} expanded onToggle={onToggle} /> : null}
+    </>
+  );
+}
+
 function ToolResult({ row, running, expanded, onToggle }) {
+  const summary = fileSummary(row);
+  if (summary) {
+    return (
+      <Under>
+        <FileResult row={row} summary={summary} expanded={expanded} onToggle={onToggle} />
+      </Under>
+    );
+  }
   if (row.result) {
     const found = row.key === 'mcp:web' && !row.result.isError ? searchResults(row.result.text) : null;
     return <Under>{found ? <SearchResults found={found} expanded={expanded} onToggle={onToggle} /> : <Output text={row.result.text} expanded={expanded} onToggle={onToggle} />}</Under>;
@@ -140,11 +184,83 @@ const ToolRow = memo(function ToolRow({ row, running, expandAll }) {
 
 const UserRow = memo(function UserRow({ row }) {
   return (
-    <div className="row user">
+    <div className={`row user${row.bash ? ' is-bash' : ''}`}>
       <span className="gutter" aria-hidden="true">
-        &gt;
+        {row.bash ? '!' : '>'}
       </span>
-      <div className="body">{row.text}</div>
+      <div className="body">
+        {row.text}
+        {row.images > 0 ? <div className="user-images">{t('user.images', { n: row.images })}</div> : null}
+      </div>
+    </div>
+  );
+});
+
+// What each question of the call asked and what the user answered. The options stay in
+// the dialog; the sentence the server wrote around the answers is for the agent.
+function Answers({ row }) {
+  const answers = row.result && !row.result.isError ? parseAnswers(row.result.text) : null;
+  return (
+    <>
+      {questionsOf(row.input).map((item, index) => (
+        <div key={index} className="qa">
+          <div className="qa-question">{item.question}</div>
+          {answers ? <div className="qa-answer">{(answers.find((answer) => answer.question === item.question) ?? answers[index])?.answer ?? ''}</div> : null}
+        </div>
+      ))}
+      {answers ? null : <div className="quiet">{t(row.settled ? 'question.cancelled' : 'question.waiting')}</div>}
+    </>
+  );
+}
+
+// While the plan waits for approval it is in the dialog; the row shows it once it is decided.
+function PlanBody({ row }) {
+  const outcome = planOutcome(row.result);
+  return (
+    <>
+      {outcome || row.settled ? (
+        <div className="plan-box">
+          <Markdown text={String(row.input?.plan ?? '')} />
+        </div>
+      ) : null}
+      {outcome ? (
+        <div className={`plan-outcome ${outcome.approved ? 'is-ok' : 'is-no'}`}>{t(outcome.approved ? 'plan.approved' : 'plan.rejected')}</div>
+      ) : (
+        <div className="quiet">{t(row.settled ? 'plan.rejected' : 'plan.waiting')}</div>
+      )}
+      {outcome?.feedback ? <div className="plan-feedback">{outcome.feedback}</div> : null}
+    </>
+  );
+}
+
+// A row that ended without a result was cut off by an interrupt.
+function customState(row) {
+  if (row.result?.isError) return 'is-error';
+  if (row.settled) return row.result ? 'is-done' : 'is-denied';
+  return row.name === TODO ? 'is-idle' : 'is-asking';
+}
+
+const CUSTOM = {
+  [TODO]: { title: 'todos.title', body: (row) => <TodoList todos={todosOf(row.input)} /> },
+  [QUESTION]: { title: 'question.title', body: (row) => <Answers row={row} /> },
+  [PLAN]: { title: 'plan.title', body: (row) => <PlanBody row={row} /> },
+};
+
+// A call of a custom tool: the task list, a question, a plan. The result the server sent
+// is never printed: it is a sentence for the agent.
+const CustomRow = memo(function CustomRow({ row }) {
+  const kind = Object.hasOwn(CUSTOM, row.name) ? CUSTOM[row.name] : null;
+  return (
+    <div className={`row tool custom ${customState(row)}`}>
+      <span className="gutter" aria-hidden="true">
+        ●
+      </span>
+      <div className="body">
+        <div className="tool-label">
+          <b>{kind ? t(kind.title) : row.name}</b>
+        </div>
+        {kind ? <Under>{kind.body(row)}</Under> : null}
+      </div>
     </div>
   );
 });
@@ -179,6 +295,7 @@ const NoticeRow = memo(function NoticeRow({ row }) {
 function Blocks({ blocks }) {
   return blocks.map((block, index) => {
     if (block.type === 'heading') return <div key={index} className="note-heading">{block.text}</div>;
+    if (block.type === 'todos') return <TodoList key={index} todos={block.todos} />;
     if (block.type === 'table') {
       return (
         <dl key={index} className="note-table">
@@ -229,9 +346,10 @@ export function Transcript({ state, expandAll = false, notes = [], onPick, onCan
   };
   state.rows.forEach((row, index) => {
     local(index);
-    if (row.kind === 'user') out.push(<UserRow key={row.id} row={row} />);
+    if (row.kind === 'user') out.push(<UserRow key={row.id} row={row} lang={lang} />);
     else if (row.kind === 'agent') out.push(<AgentRow key={row.id} row={row} />);
     else if (row.kind === 'tool') out.push(<ToolRow key={row.id} row={row} running={running} expandAll={expandAll} lang={lang} />);
+    else if (row.kind === 'custom') out.push(<CustomRow key={row.id} row={row} lang={lang} />);
     else out.push(<NoticeRow key={row.id} row={row} lang={lang} />);
   });
   local(Infinity);

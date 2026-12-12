@@ -1,0 +1,224 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T05:57:23.078959Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "processed_at": "2026-12-12T05:57:23.078959Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "TodoWrite 도구로 할 일 세 개(자료 조회, 정리, 답 작성)를 등록하고 첫 번째를 in_progress로 표시하세요. 등록한 뒤 \"등록했습니다\"라고만 답하세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:57:23.185412Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:23.749771Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.custom_tool_use",
+    "name": "TodoWrite",
+    "input": {
+      "todos": [
+        {
+          "content": "자료 조회",
+          "activeForm": "자료 조회 중",
+          "status": "in_progress"
+        },
+        {
+          "content": "정리",
+          "activeForm": "정리 중",
+          "status": "pending"
+        },
+        {
+          "content": "답 작성",
+          "activeForm": "답 작성 중",
+          "status": "pending"
+        }
+      ]
+    },
+    "processed_at": "2026-12-12T05:57:25.078226Z"
+  },
+  {
+    "id": "sevt_006",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 8786,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "output_tokens": 142
+    },
+    "processed_at": "2026-12-12T05:57:25.078247Z"
+  },
+  {
+    "id": "sevt_007",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-12T05:57:25.111903Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_008",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T05:57:25.111904Z",
+    "usage": {
+      "active_seconds": 2.032946,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 8786,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 0,
+      "input_tokens": 4,
+      "list_cost": {
+        "amount": "2",
+        "currency": "USD"
+      },
+      "output_tokens": 142,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_009",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "requires_action",
+      "event_ids": [
+        "sevt_005"
+      ]
+    },
+    "processed_at": "2026-12-12T05:57:25.111905Z",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_010",
+    "type": "user.custom_tool_result",
+    "content": [
+      {
+        "text": "Todos have been modified successfully.",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "custom_tool_use_id": "sevt_005",
+    "processed_at": "2026-12-12T05:57:25.257305Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_011",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T05:57:25.257305Z"
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "processed_at": "2026-12-12T05:57:25.257305Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_013",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T05:57:25.342056Z"
+  },
+  {
+    "id": "sevt_014",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "등록했습니다",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T05:57:26.064011Z"
+  },
+  {
+    "id": "sevt_015",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_013",
+    "model_usage": {
+      "cache_creation_input_tokens": 241,
+      "cache_read_input_tokens": 8786,
+      "input_tokens": 2,
+      "output_tokens": 8
+    },
+    "processed_at": "2026-12-12T05:57:26.064029Z"
+  },
+  {
+    "id": "sevt_016",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797055042300",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:57:26.096681Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_017",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T05:57:26.096682Z",
+    "usage": {
+      "active_seconds": 2.872324,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 9027,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 8786,
+      "input_tokens": 6,
+      "list_cost": {
+        "amount": "2",
+        "currency": "USD"
+      },
+      "output_tokens": 150,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_018",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T05:57:26.096683Z",
+    "stop_details": null
+  }
+]

@@ -122,6 +122,8 @@ export function shouldNotify({ hidden, enabled, permission, frame }) {
     const reason = frame.stop_reason?.type;
     return reason === 'requires_action' ? 'permission' : reason === 'end_turn' ? 'done' : null;
   }
+  // a question or a plan waits for an answer; a task list is answered by the screen itself
+  if (frame?.type === 'agent.custom_tool_use') return frame.name === 'TodoWrite' ? null : 'input';
   // the question is on the screen from the tool call on; the waiting state may come late
   const call = frame?.type === 'agent.tool_use' || frame?.type === 'agent.mcp_tool_use';
   return call && frame.evaluated_permission === 'ask' ? 'permission' : null;

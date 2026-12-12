@@ -1,7 +1,9 @@
 // Slash commands of the prompt: which names exist, how an input is read, and what the
 // menu offers while a name is being typed. Pure functions.
 
-export const COMMANDS = ['model', 'clear', 'resume', 'mcp', 'skills', 'usage', 'status', 'help', 'notifications', 'install', 'logout'].map((name) => ({
+const NAMES = ['model', 'clear', 'resume', 'rename', 'plan', 'todos', 'permissions', 'mcp', 'skills', 'usage', 'cost', 'context', 'status', 'config', 'theme', 'export', 'copy', 'help', 'notifications', 'install', 'logout'];
+
+export const COMMANDS = NAMES.map((name) => ({
   name,
   descriptionKey: `cmd.${name}`,
 }));

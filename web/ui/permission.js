@@ -13,13 +13,26 @@ const KNOWN = {
 const known = (pending) => (Object.hasOwn(KNOWN, pending.key) ? KNOWN[pending.key] : null);
 
 // `pending` is the reducer's list of calls that wait for an answer. Calls of a tool in
-// `allowTools` ("don't ask again") are allowed without a question; the dialog asks about
-// the first of the others.
-export function decide(pending, allowTools = []) {
+// `allowTools` ("don't ask again") are allowed without a question, and so is the call with
+// the id `typed` (typedBashCall below); the dialog asks about the first of the others.
+export function decide(pending, allowTools = [], typed = null) {
+  const quiet = (item) => allowTools.includes(item.key) || item.id === typed;
   return {
-    auto: pending.filter((item) => allowTools.includes(item.key)),
-    ask: pending.find((item) => !allowTools.includes(item.key)) ?? null,
+    auto: pending.filter(quiet),
+    ask: pending.find((item) => !quiet(item)) ?? null,
   };
+}
+
+// The id of the bash call that runs the line the user typed in bash mode (`! command`), or
+// null. The user asked for exactly that command, so it is not asked about again: it must be
+// the first bash call after that line, with the same command and nothing more. `rows` are
+// the reducer's.
+export function typedBashCall(rows) {
+  const at = rows.findLastIndex((row) => row.kind === 'user');
+  if (at < 0 || rows[at].bash !== true) return null;
+  const call = rows.slice(at + 1).find((row) => row.kind === 'tool' && row.key === 'bash');
+  if (!call || !call.asking || typeof call.input?.command !== 'string') return null;
+  return call.input.command.trim() === rows[at].text.trim() ? call.id : null;
 }
 
 // The body of POST /api/sessions/:id/confirm. 1 allows, 2 allows and stops asking about

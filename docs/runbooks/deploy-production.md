@@ -57,6 +57,8 @@ Run only the stage whose input changed. The stages, in first-time order:
 scripts/deploy.sh web              # the usual case: a committed change under web/
 ```
 
+A change that spans several stages runs them in the order of the table. A change to the web server role, the agent definition and the web server together (uploads and the tools the page answers, 2026-12-12) is `core`, then `agent`, then `web`; the reasons are in [docs/runbook.md](../runbook.md) under "세 단계에 걸친 변경".
+
 The web stage replaces Pods one at a time. A new Pod becomes ready after the ALB reports its target healthy, and a Pod being replaced keeps serving for 20 seconds before it stops.
 
 ### 3. Verify the deployed path
@@ -141,6 +143,8 @@ scripts/deploy.sh <stage> --dry-run  # 스택 단계: 변경 세트를 보여 �
 ```bash
 scripts/deploy.sh web              # 가장 흔한 경우: web/ 아래의 커밋한 변경
 ```
+
+여러 단계에 걸친 변경은 표의 순서대로 실행합니다. 웹 서버 역할, 에이전트 정의, 웹 서버를 함께 바꾼 변경(2026-12-12의 파일 올리기와 화면이 답하는 도구)은 `core`, `agent`, `web` 순서이고 이유는 [docs/runbook.md](../runbook.md)의 "세 단계에 걸친 변경"에 있습니다.
 
 web 단계는 Pod를 하나씩 교체합니다. 새 Pod는 ALB가 대상을 정상으로 판정한 뒤에 준비 상태가 되고, 교체되는 Pod는 20초 동안 요청을 계속 처리한 뒤 종료합니다.
 
