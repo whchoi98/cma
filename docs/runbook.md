@@ -62,6 +62,8 @@ aws cognito-idp admin-delete-user --region "$AWS_REGION" \
 
 세션은 사용자의 `sub`에 연결된다. 지운 사용자의 세션은 CMA와 DynamoDB에 남고 같은 이름으로 다시 만든 사용자에게는 보이지 않는다. 사용자를 지우기 전에 그 사용자가 화면에서 자기 세션을 지우게 한다. 남은 세션은 `scripts/cleanup.sh sessions --yes`로 지우는데, 이 명령은 모든 사용자의 세션을 지운다.
 
+사용자의 memory store도 `sub`에 연결되고 같은 방식으로 남는다. 사용자를 지우기 전에 그 사용자가 화면의 `/memory`에서 전체 삭제를 하게 한다. 남은 store는 `scripts/cleanup.sh memory --yes`로 지우는데, 이 명령은 모든 사용자의 store를 지운다.
+
 ## Skill 추가
 
 1. `skills/<이름>/SKILL.md`를 만든다. 첫머리의 `name`과 `description`이 에이전트가 Skill을 고르는 기준이다. 스크립트는 같은 폴더에 둔다.
@@ -84,6 +86,20 @@ node scripts/smoke.mjs
 - 에이전트의 실행 역할은 만들 때만 정해진다. 역할을 바꾸려면 에이전트를 archive하고 새로 만들어야 한다. 그러면 ID가 바뀌므로 `kubectl -n cma-desk rollout restart deployment/cma-desk-web`으로 웹 서버를 다시 시작한다. 웹 서버는 시작할 때 SSM에서 ID를 읽는다.
 - `web/modes.js`를 바꿨으면 웹 서버도 배포한다(`scripts/deploy.sh web`).
 - 화면이 답하는 도구(`web/tools.js`의 `TodoWrite`, `AskUserQuestion`, `ExitPlanMode`)는 에이전트 정의와 웹 서버가 함께 쓴다. 도구를 더하거나 바꿨으면 `agent`를 먼저, `web`을 그다음에 이어서 배포한다. 도구를 쓰는 규칙은 에이전트의 시스템 프롬프트에 있고, 웹 서버는 세션을 만들 때마다 도구 목록을 함께 보낸다. 정의에 없는 custom 도구를 세션의 도구 목록만으로 쓸 수 있는지와 두 단계 사이에 만든 세션의 동작은 확인하지 않았다(`docs/verification/custom-tools.md`). 배포 뒤에 새 세션으로 확인한다.
+
+### memory store를 쓰는 변경
+
+세션 사이의 기억(2026-12-12)은 에이전트 정의와 웹 서버를 함께 바꾼다. 웹 서버 역할의 권한과 스택은 바꾸지 않으므로 `core`는 배포하지 않는다(`docs/verification/memory-store.md`의 "웹 서버 역할의 권한").
+
+```bash
+git commit ...                     # web/의 변경을 커밋해야 web 단계가 배포한다
+scripts/deploy.sh agent            # 1. memory toolset과 시스템 프롬프트의 "기억" 부분
+scripts/deploy.sh web              # 2. 웹 서버와 화면
+scripts/verify-web.sh && scripts/verify-edge.sh
+CMA_UI_PLAYWRIGHT=<playwright-core 폴더> node scripts/verify-live.mjs   # 한 세션이 저장한 것을 새 세션이 읽는지, 다른 사용자가 404를 받는지
+```
+
+웹 서버는 세션을 만들 때마다 memory toolset이 든 도구 목록을 보낸다. toolset이 에이전트 정의에 없고 세션의 도구 목록에만 있어도 세션이 만들어지는 것은 확인했다. `agent`를 먼저 배포하는 이유는 무엇을 저장할지 정하는 시스템 프롬프트 때문이다.
 
 ### 세 단계에 걸친 변경
 
@@ -159,6 +175,8 @@ kubectl -n cma-desk logs deployment/cma-desk-web -c web --since=10m
 | 새 세션의 첫 도구 호출이 느리다 | 컨테이너가 시작하는 시간이다. 첫 도구 호출까지 11초, pandas와 matplotlib을 처음 읽는 `bash`가 31초였다. 같은 세션의 다음 `bash`는 0.7초다. | 정상이다. 15분 넘게 쉰 세션도 컨테이너가 새로 만들어져 같은 시간이 걸린다. |
 | 쉬었던 세션에서 파일이 없다 | 유휴 900초 뒤에는 컨테이너가 새것이다. `/mnt/workspace`의 파일은 없어진다. | 남길 파일은 `/mnt/outputs`에 쓰게 한다. Files 영역에 보이는 파일은 S3에 있다. |
 | 메시지를 보내면 `The sandbox could not be started` | 세션이 런타임을 시작하지 못했다. | 런타임 상태를 본다: `aws bedrock-agentcore-control get-agent-runtime --region ap-northeast-2 --agent-runtime-id <ID> --query status`. 환경 변수 필드는 조회하지 않는다. `READY`가 아니면 `scripts/deploy.sh runner`를 다시 실행한다. |
+| 새 세션이 이전 세션의 내용을 기억하지 못한다 | `/memory`의 목록에 그 내용이 있는지 본다. 세션을 시작할 때 "memory 없이 시작했습니다" 안내가 나왔으면 store를 만들거나 읽지 못한 것이다. 웹 서버 로그에서 `memory_unavailable`, `memory_store_gone`, `memory_store_orphan`을 찾는다. | 목록에 없으면 에이전트가 저장하지 않은 것이다. 기억해 달라고 다시 말하거나 `/memory`에서 직접 추가한다. `memory_unavailable`이 반복되면 로그의 오류 코드로 CMA 호출 실패의 원인을 본다. `memory_store_gone`은 앱 밖에서 store가 삭제된 것이고 웹 서버가 새 store를 만든다. |
+| 세션에서 memory 도구가 store가 삭제됐다고 답한다 | 그 세션이 열려 있는 동안 사용자가 `/memory`에서 전체 삭제를 했다. | 정상이다. 새 세션을 시작하면 새 store를 쓴다. |
 | Seoul MCP 도구가 오류를 낸다 | 기존 런타임 `seoul_opendata_mcp`의 상태다. 이 프로젝트가 관리하지 않는다. | 그 런타임의 담당 세션에 알린다. 이 저장소에서는 변경하지 않는다. |
 | Pod가 시작하지 못한다 | `kubectl -n cma-desk describe pod`. 웹 서버는 시작할 때 SSM 파라미터와 쿠키 키를 읽는다. | Pod Identity 연결(`cma-desk-core`)과 `/cma-desk/agent-id`가 있는지 확인한다. |
 
@@ -171,8 +189,9 @@ scripts/cleanup.sh all          # 지울 대상과 수만 출력한다. 아무�
 scripts/cleanup.sh all --yes    # 실제로 지운다.
 ```
 
-`all`은 세션, 에이전트, edge, web, core, 도쿄 스택 순서로 지운다. 단계 하나만 실행할 수도 있다(`sessions`, `agent`, `edge`, `web`, `runner-images`, `core`, `web-search`). 스크립트는 이름이 `cma-desk`로 시작하거나 태그가 `Project=cma-desk`인 자원만 다루고 지우기 전에 그 조건을 확인한다. 앞 단계가 남아 있으면 뒤 단계를 거절한다.
+`all`은 세션, memory store, 에이전트, edge, web, core, 도쿄 스택 순서로 지운다. 단계 하나만 실행할 수도 있다(`sessions`, `memory`, `agent`, `edge`, `web`, `runner-images`, `core`, `web-search`). 스크립트는 이름이 `cma-desk`로 시작하거나 태그가 `Project=cma-desk`인 자원만 다루고 지우기 전에 그 조건을 확인한다. 앞 단계가 남아 있으면 뒤 단계를 거절한다.
 
+- `memory`는 이름이 `cma-desk-memory`이고 `metadata`의 `app`이 `cma-desk`인 memory store와 DynamoDB의 store 기록을 지운다. 기록이 없는 store도 이 표시가 있으면 지우므로 한 계정의 한 리전에 이 앱의 배포가 하나라는 전제로 쓴다. 기록에 있는 store가 이 표시를 갖고 있지 않으면 지우지 않고 멈춘다. store 기록이 남아 있으면 `core`가 테이블 삭제를 거절한다.
 - 에이전트는 지울 수 없어서 archive한다.
 - `edge`는 CloudFront 배포와 VPC origin이 없어질 때까지 기다린다.
 - `runner-images`는 런타임이 쓰지 않는 이미지만 지우고 `all`에 들어 있지 않다.

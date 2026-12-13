@@ -1,6 +1,7 @@
 // A list to pick one item from with the keyboard, drawn the way a terminal draws it: `❯`
 // before the item the arrows are on. Up and down move, Enter picks, a digit picks that
-// item, Esc cancels. It takes the focus when it appears. `hint` is the line of keys under it.
+// item, Esc cancels. It takes the focus when it appears, and the item the arrows move to is
+// brought into sight when the list scrolls in a box. `hint` is the line of keys under it.
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n.js';
 
@@ -11,6 +12,13 @@ export function Picker({ options, onPick, onCancel, label, hint = true }) {
   useEffect(() => {
     box.current?.focus();
   }, []);
+
+  // not when the list appears: the page decides then where it stands
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) box.current?.querySelector('.option.is-active')?.scrollIntoView({ block: 'nearest' });
+    moved.current = true;
+  }, [active]);
 
   function onKeyDown(event) {
     if (event.nativeEvent.isComposing) return;

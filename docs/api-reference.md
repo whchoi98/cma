@@ -1,6 +1,6 @@
 # API Reference
 
-CMA Desk의 웹 서버가 응답하는 경로다. 경로는 `web/server.js`와 `web/sessions.js`가 정하고 화면(`web/ui/api.js`)이 호출한다. 같은 origin의 화면이 쓰는 API이며 경로에 버전 접두사는 없다.
+CMA Desk의 웹 서버가 응답하는 경로다. 경로는 `web/server.js`, `web/sessions.js`, `web/memory.js`가 정하고 화면(`web/ui/api.js`)이 호출한다. 같은 origin의 화면이 쓰는 API이며 경로에 버전 접두사는 없다.
 
 ## Base URL
 
@@ -18,6 +18,7 @@ cd web && npm run build && node --env-file=../.env index.js
 - 쿠키는 로그인으로 받는다. 브라우저가 `GET /auth/login`으로 Cognito hosted UI에 갔다가 `GET /auth/callback`으로 돌아오면 서버가 ID token을 검증하고 쿠키를 발급한다. 쿠키 속성은 `HttpOnly; Secure; SameSite=Lax; Path=/`이고 유효 시간은 `SESSION_TTL_HOURS`(기본 12시간)다.
 - `POST`, `PUT`, `DELETE` 요청에는 `X-CMA-Desk: 1` 헤더가 있어야 한다. 브라우저가 `Origin`을 보내면 그 값이 서버의 `PUBLIC_BASE_URL`과 같아야 한다. 맞지 않으면 `403`과 `{"error":"forbidden"}`으로 답한다.
 - `/api/sessions/:id`로 시작하는 경로는 로그인한 사용자가 그 세션의 소유자인지 먼저 확인한다. 세션이 없거나 그 사용자의 세션이 아니면 `404`와 `{"error":"not_found"}`로 답한다.
+- `/api/memory`로 시작하는 경로는 로그인한 사용자의 memory store만 다룬다. store의 ID는 그 사용자의 기록에서 읽고 요청에서 받지 않는다. 다른 사용자의 memory ID에는 `404`로 답한다.
 - `/healthz`, `/auth/login`, `/auth/callback`, 정적 파일은 로그인 없이 응답한다.
 - 로컬 개발 모드(`AUTH_MODE=dev`)에서는 로그인 없이 모든 요청을 사용자 `dev`의 요청으로 처리하고 `Origin`이 `localhost`나 `127.0.0.1`이어도 받는다. 이 모드는 `HOST=127.0.0.1`일 때만 허용된다.
 
@@ -25,7 +26,7 @@ cd web && npm run build && node --env-file=../.env index.js
 
 공통 규칙은 다음과 같다.
 
-- `POST` 요청의 본문은 JSON 객체이고 256 KiB를 넘을 수 없다. 본문이 없으면 빈 객체로 읽는다. 객체가 아니거나 크기를 넘으면 `400`과 `{"error":"invalid_request"}`로 답한다. 메시지 전송(`POST /api/sessions/:id/messages`)만 2 MiB까지 받는다.
+- `POST` 요청의 본문은 JSON 객체이고 256 KiB를 넘을 수 없다. 본문이 없으면 빈 객체로 읽는다. 객체가 아니거나 크기를 넘으면 `400`과 `{"error":"invalid_request"}`로 답한다. 메시지 전송(`POST /api/sessions/:id/messages`)은 2 MiB까지, memory의 추가와 수정(`POST /api/memory`, `POST /api/memory/:id`)은 512 KiB까지 받는다.
 - `PUT` 요청은 파일 업로드 하나뿐이고 본문을 바이트 그대로 읽는다.
 - JSON 응답의 형식은 `application/json; charset=utf-8`이다. `/api/*`와 `/auth/*`의 응답에는 `Cache-Control: no-store`가 있다.
 - 오류 응답의 본문은 `{"error":"<코드>"}` 하나다. 코드는 [Error Codes](#error-codes)에 있다.
@@ -121,7 +122,8 @@ GET /api/config
   "askable": ["bash", "write", "edit", "mcp:web"],
   "mcp": [{ "name": "seoul" }, { "name": "web" }],
   "regions": { "app": "ap-northeast-2", "webSearch": "ap-northeast-1" },
-  "attach": { "images": 4, "imageChars": 1500000, "uploadBytes": 10485760 }
+  "attach": { "images": 4, "imageChars": 1500000, "uploadBytes": 10485760 },
+  "memory": true
 }
 ```
 
@@ -130,6 +132,8 @@ GET /api/config
 `modes`의 `plan`은 계획 모드다. 이 모드의 세션은 `bash`, `write`, `edit` 도구가 꺼져 있고, 에이전트는 조사한 뒤 `ExitPlanMode` 도구로 계획을 제시한다.
 
 `attach`는 메시지 한 건에 붙일 수 있는 이미지 수(`images`), 그 이미지들의 base64 글자 수 합계(`imageChars`), 업로드할 수 있는 파일의 최대 바이트 수(`uploadBytes`)다. 서버가 파일을 저장할 수 없으면 `uploadBytes`가 0이다.
+
+`memory`는 이 서버가 세션 사이의 기억을 제공하는지다. `false`면 `/api/memory` 경로가 없고 화면이 `/memory` 명령을 메뉴에서 뺀다.
 
 ### Sessions
 
@@ -172,8 +176,10 @@ POST /api/sessions
 **Response** `201 Created`
 
 ```json
-{ "id": "<세션 ID>", "model": "sonnet", "mode": "ask", "title": "New session" }
+{ "id": "<세션 ID>", "model": "sonnet", "mode": "ask", "title": "New session", "memory": true }
 ```
+
+`memory`는 이 세션에 사용자의 memory store가 붙었는지다. 서버는 사용자의 store가 없으면 여기서 만든다. store를 만들거나 읽지 못하면 세션을 memory 없이 만들고 `false`로 답한다.
 
 값이 맞지 않으면 `400 invalid_request`, 하루 한도를 넘으면 `429 daily_limit`로 답한다.
 
@@ -433,6 +439,109 @@ PUT /api/sessions/:id/uploads/:name
 
 `name`은 파일 목록에서 쓰는 이름이고 `path`는 에이전트가 읽는 경로다. 이름이 맞지 않거나 본문이 비어 있으면 `400 invalid_request`, 본문이 `GET /api/config`의 `attach.uploadBytes`를 넘으면 `413 too_large`, S3 호출이 실패하면 `502 upstream_error`로 답한다. 서버가 파일을 저장할 수 없는 구성이면 이 경로가 없어 `404 not_found`로 답한다.
 
+### Memory
+
+로그인한 사용자의 memory store에 있는 memory를 보고 바꾸는 경로다. store는 사용자마다 하나이고 그 사용자의 모든 세션에 붙는다(`docs/architecture.md`의 "세션 사이의 기억"). `GET /api/config`의 `memory`가 `false`인 서버에는 이 경로가 없다.
+
+memory 객체의 필드는 다음과 같다.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | memory ID |
+| `path` | string | store 안의 경로. `/`로 시작한다 |
+| `size` | number | 글의 바이트 수(UTF-8) |
+| `sha` | string | 글의 SHA-256(16진수 64자). 수정할 때 조건으로 보낸다 |
+| `updatedAt` | string | 마지막으로 바뀐 시각 |
+| `content` | string | 글. 한 건 조회, 추가, 수정의 응답에만 있다 |
+
+store ID와 버전 ID는 응답에 없다.
+
+#### List Memories
+```http
+GET /api/memory
+```
+
+경로 순서로 준다. 글은 없다. 사용자의 store가 아직 없으면 빈 목록을 주고 store를 만들지 않는다.
+
+**Response** `200 OK`
+
+```json
+{ "memories": [ { "id": "<memory ID>", "path": "/user/preferences.md", "size": 115, "sha": "<SHA-256>", "updatedAt": "2026-12-12T15:37:28Z" } ] }
+```
+
+#### Get Memory
+```http
+GET /api/memory/:id
+```
+
+**Response** `200 OK`
+
+```json
+{ "id": "<memory ID>", "path": "/user/preferences.md", "size": 115, "sha": "<SHA-256>", "updatedAt": "2026-12-12T15:37:28Z", "content": "<글>" }
+```
+
+ID의 형식이 맞지 않으면 `400 invalid_request`, memory가 없거나 사용자의 store가 없으면 `404 not_found`로 답한다. 다른 사용자의 memory ID도 `404`다.
+
+#### Create Memory
+```http
+POST /api/memory
+```
+
+사용자의 store가 없으면 먼저 만든다.
+
+**Request Body**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `path` | string | Yes | `/`로 시작하고 부분이 1개에서 20개인 경로. 빈 부분, `.`, `..`, 제어 문자와 서식 문자, U+2028, U+2029는 쓸 수 없고 1,024바이트까지다. 서버가 NFC 형식으로 바꿔 저장한다 |
+| `content` | string | Yes | 글. UTF-8로 102,400바이트까지다 |
+
+**Response** `201 Created`
+
+본문은 `content`가 있는 memory 객체다.
+
+값이 맞지 않으면 `400 invalid_request`, 그 경로에 이미 memory가 있으면 `409 conflict`로 답한다.
+
+#### Update Memory
+```http
+POST /api/memory/:id
+```
+
+글을 바꾼다. 경로는 바꾸지 않는다.
+
+**Request Body**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `content` | string | Yes | 새 글. UTF-8로 102,400바이트까지다 |
+| `sha` | string | Yes | 읽을 때 받은 `sha`. 지금의 글이 이 해시일 때만 바꾼다 |
+
+**Response** `200 OK`
+
+본문은 새 `sha`와 `content`가 있는 memory 객체다.
+
+값이 맞지 않으면 `400 invalid_request`, memory가 없으면 `404 not_found`로 답한다. 읽은 뒤에 에이전트나 다른 창이 글을 바꿨으면 `409 conflict`로 답하고 아무것도 쓰지 않는다. 화면은 이때 memory를 다시 읽는다.
+
+#### Delete Memory
+```http
+DELETE /api/memory/:id
+```
+
+**Response** `204 No Content`
+
+memory가 없으면 `404 not_found`로 답한다. 지운 memory의 지난 글은 store의 버전 기록에 남는다(`docs/verification/memory-store.md`).
+
+#### Delete All Memories
+```http
+DELETE /api/memory
+```
+
+사용자의 store를 그 안의 memory, 버전과 함께 삭제한다. store가 없으면 아무것도 하지 않는다.
+
+**Response** `204 No Content`
+
+열려 있는 세션은 그 뒤로 memory를 쓸 수 없고 memory 도구가 오류로 답한다. 새 세션은 새 store를 받는다.
+
 ### Skills
 
 #### List Skills
@@ -468,11 +577,12 @@ S3 호출이 실패하면 `502 upstream_error`로 답한다.
 
 | Code | `error` | Description |
 |------|---------|-------------|
-| 400 | `invalid_request` | 본문이 JSON 객체가 아니거나 256 KiB를 넘는다. 필드 값이 규칙에 맞지 않는다. CMA가 요청을 400이나 413으로 거절했다 |
+| 400 | `invalid_request` | 본문이 JSON 객체가 아니거나 크기 한도(256 KiB, 메시지 2 MiB, memory 512 KiB)를 넘는다. 필드 값이 규칙에 맞지 않는다. CMA가 요청을 400이나 413으로 거절했다 |
 | 401 | `unauthorized` | 세션 쿠키가 없거나 유효하지 않다 |
 | 403 | `forbidden` | `POST`, `PUT`, `DELETE` 요청에 `X-CMA-Desk: 1`이 없거나 `Origin`이 앱의 origin과 다르다 |
-| 404 | `not_found` | 경로가 없다. 세션이 없거나 로그인한 사용자의 세션이 아니다. 파일이 없다 |
+| 404 | `not_found` | 경로가 없다. 세션이 없거나 로그인한 사용자의 세션이 아니다. 파일이 없다. memory가 없거나 로그인한 사용자의 memory가 아니다 |
 | 409 | `session_running` | 세션이 실행 중이라 권한 모드를 바꿀 수 없다. 계획을 승인할 때 도구 정책을 바꾸지 못한 경우도 이 코드로 답한다 |
+| 409 | `conflict` | 추가하려는 경로에 이미 memory가 있다. 수정하려는 memory가 읽은 뒤에 바뀌었다 |
 | 413 | `too_large` | 업로드한 파일이 크기 한도를 넘는다 |
 | 429 | `daily_limit` | 하루에 만들 수 있는 세션 수를 넘었다 |
 | 429 | `rate_limited` | CMA가 429나 529로 답했다 |
@@ -483,4 +593,4 @@ S3 호출이 실패하면 `502 upstream_error`로 답한다.
 
 - 새 세션은 사용자마다 하루에 `SESSION_DAILY_LIMIT`개(기본 30)까지 만들 수 있다. 날짜는 한국 시간 기준이다. 한도를 넘으면 `POST /api/sessions`가 `429 daily_limit`로 답한다. 수는 CMA에 세션을 만들기 전에 세고 CMA 호출이 실패해도 되돌리지 않는다.
 - CMA가 429나 529로 답하면 서버는 `429 rate_limited`로 답한다. 서버는 세션 생성과 이벤트 전송을 재시도하지 않는다.
-- 서버에 요청 수를 제한하는 다른 장치는 없다. 크기 한도는 요청 본문 256 KiB(메시지 전송은 2 MiB, 파일 업로드는 10 MiB), 메시지 100,000자다.
+- 서버에 요청 수를 제한하는 다른 장치는 없다. 크기 한도는 요청 본문 256 KiB(메시지 전송은 2 MiB, memory의 추가와 수정은 512 KiB, 파일 업로드는 10 MiB), 메시지 100,000자, memory 한 건 102,400바이트다.

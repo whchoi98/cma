@@ -44,7 +44,9 @@ const cut = (text, max) => Array.from(text).slice(0, max).join('');
 // CMA answers 400 to a tools update while the session runs.
 const isRunningRefusal = (error) => error?.name === 'CmaError' && error.code === 'invalid' && /session is running/i.test(error.message);
 
-export function registerSessionRoutes(router, { config, store, cma, files, now = Date.now, log }) {
+// `memory` (memory.js) gives each new session the memory store of its user; without it
+// sessions have no memory across sessions.
+export function registerSessionRoutes(router, { config, store, cma, files, memory = null, now = Date.now, log }) {
   const uploadLimit = config.uploadLimitBytes ?? UPLOAD_LIMIT;
   // Every route of one session starts here: a session that is not the caller's answers 404
   // before any call to CMA.
@@ -64,6 +66,7 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
       mcp: [{ name: 'seoul' }, { name: 'web' }],
       regions: { app: config.region, webSearch: config.webSearchRegion },
       attach: { images: MAX_IMAGES, imageChars: MAX_IMAGE_CHARS, uploadBytes: files?.put ? uploadLimit : 0 },
+      memory: Boolean(memory),
     });
   });
 
@@ -79,7 +82,20 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
     if (!(await store.takeDailySlot(ctx.user.sub, kstDay(now()), config.dailySessionLimit))) return ctx.error('daily_limit');
 
     const name = cut(title?.trim() || DEFAULT_TITLE, MAX_TITLE);
-    const { id } = await cma.createSession({ model: chosen.id, tools: toolsForMode(mode), title: name });
+    const params = { model: chosen.id, tools: toolsForMode(mode), title: name };
+    let memoryStoreId = memory ? await memory.forSession(ctx.user.sub) : null;
+    let id;
+    try {
+      ({ id } = await cma.createSession({ ...params, memoryStoreId }));
+    } catch (error) {
+      // CMA refuses a session that names a store it no longer has. If the store on record
+      // is gone (deleted outside the app), the user gets a new one and the session is made
+      // once more; any other refusal is passed on.
+      const gone = memoryStoreId && error?.name === 'CmaError' && error.code === 'not_found' && (await memory.forgetIfGone(ctx.user.sub, memoryStoreId));
+      if (!gone) throw error;
+      memoryStoreId = await memory.forSession(ctx.user.sub);
+      ({ id } = await cma.createSession({ ...params, memoryStoreId }));
+    }
     try {
       await store.putSession(ctx.user.sub, { id, title: name, model: chosen.key, mode, createdAt: new Date(now()).toISOString() });
     } catch (error) {
@@ -87,7 +103,7 @@ export function registerSessionRoutes(router, { config, store, cma, files, now =
       await cma.deleteSession(id).catch(() => {});
       throw error;
     }
-    return ctx.json(201, { id, model: chosen.key, mode, title: name });
+    return ctx.json(201, { id, model: chosen.key, mode, title: name, memory: Boolean(memoryStoreId) });
   });
 
   router.get('/api/sessions/:id', owned(async (ctx, record) => {

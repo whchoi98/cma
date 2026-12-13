@@ -42,6 +42,36 @@ test('every change carries X-CMA-Desk: 1 and a JSON body', async (context) => {
   assert.deepEqual(JSON.parse(calls[4].body), { mode: 'auto' });
 });
 
+test('memory calls: reads are GET, changes carry the header, an id is one path segment', async (context) => {
+  const calls = fakeFetch(
+    context,
+    { status: 200, body: { memories: [] } },
+    { status: 200, body: { id: 'mem_1', path: '/a.md', content: 'x', sha: 'f'.repeat(64) } },
+    { status: 201, body: { id: 'mem_2' } },
+    { status: 200, body: { id: 'mem_1' } },
+    { status: 204 },
+    { status: 204 },
+  );
+  assert.deepEqual(await api.listMemories(), { memories: [] });
+  assert.equal((await api.getMemory('mem_1')).content, 'x');
+  await api.createMemory({ path: '/user/notes.md', content: '표로 답한다\n' });
+  await api.updateMemory('mem_1', { content: 'y', sha: 'f'.repeat(64) });
+  assert.equal(await api.deleteMemory('a/b'), null);
+  assert.equal(await api.clearMemory(), null);
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.url}`),
+    ['GET /api/memory', 'GET /api/memory/mem_1', 'POST /api/memory', 'POST /api/memory/mem_1', 'DELETE /api/memory/a%2Fb', 'DELETE /api/memory'],
+  );
+  assert.deepEqual(calls.map((call) => call.headers['X-CMA-Desk']), [undefined, undefined, '1', '1', '1', '1']);
+  assert.deepEqual(JSON.parse(calls[2].body), { path: '/user/notes.md', content: '표로 답한다\n' });
+  assert.deepEqual(JSON.parse(calls[3].body), { content: 'y', sha: 'f'.repeat(64) });
+});
+
+test('a memory that changed elsewhere rejects with conflict', async (context) => {
+  fakeFetch(context, { status: 409, body: { error: 'conflict' } });
+  await assert.rejects(api.updateMemory('mem_1', { content: 'y', sha: 'f'.repeat(64) }), (error) => error instanceof api.ApiError && error.status === 409 && error.code === 'conflict');
+});
+
 test('a session id is one path segment', async (context) => {
   const calls = fakeFetch(context);
   await api.getSession('a/b?c');

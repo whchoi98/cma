@@ -18,8 +18,8 @@ mkdir -p "$tmp/bin"
 
 cat > "$tmp/bin/aws" <<'FAKE'
 #!/usr/bin/env bash
-# state files: stack-<name> (holds its Project tag), alb, param, records (a count or "error"),
-# broken (a pattern: a call that matches it fails the way an unreachable service does)
+# state files: stack-<name> (holds its Project tag), alb, param, records and memrecords (a count
+# or "error": the session records and the memory store records of the table), broken (a pattern: a call that matches it fails the way an unreachable service does)
 all="$*"
 echo "aws $all" >> "$CALLS"
 if [ -f "$STATE/broken" ] && echo "$all" | grep -qE "$(cat "$STATE/broken")"; then
@@ -53,6 +53,7 @@ case "$all" in
   *"ecr describe-images"*) echo '{"imageDetails":[{"imageDigest":"sha256:one","imageTags":["keep"]},{"imageDigest":"sha256:two","imageTags":["old"]}]}' ;;
   *"ecr batch-delete-image"*) : ;;
   *"ssm get-parameter"*) [ -f "$STATE/param" ] || { echo "An error occurred (ParameterNotFound)" >&2; exit 254; }; echo "/cma-desk/agent-id" ;;
+  *"dynamodb scan"*memstore*) v=$(cat "$STATE/memrecords"); [ "$v" = "error" ] && exit 254; echo "$v" ;;
   *"dynamodb scan"*) v=$(cat "$STATE/records"); [ "$v" = "error" ] && exit 254; echo "$v" ;;
   *) echo "fake aws: unexpected call: $all" >&2; exit 99 ;;
 esac
@@ -78,8 +79,12 @@ FAKE
 
 cat > "$tmp/bin/node" <<'FAKE'
 #!/usr/bin/env bash
-# the two inline programs: sessions (CMA_TABLE is set) and agent (CMA_PARAMETER is set)
-if [ -n "${CMA_TABLE:-}" ]; then
+# the three inline programs: memory (CMA_MEMORY_TABLE is set), sessions (CMA_TABLE is set)
+# and agent (CMA_PARAMETER is set)
+if [ -n "${CMA_MEMORY_TABLE:-}" ]; then
+  echo "node memory yes=$CMA_YES table=$CMA_MEMORY_TABLE" >> "$CALLS"
+  [ "$CMA_YES" = 1 ] && echo 0 > "$STATE/memrecords"
+elif [ -n "${CMA_TABLE:-}" ]; then
   echo "node sessions yes=$CMA_YES table=$CMA_TABLE" >> "$CALLS"
   [ "$CMA_YES" = 1 ] && echo 0 > "$STATE/records"
 else
@@ -106,6 +111,7 @@ ENV
   echo "cma-desk" > "$root/state/namespace"
   echo "x" > "$root/state/param"
   echo 0 > "$root/state/records"
+  echo 0 > "$root/state/memrecords"
   : > "$root/calls"
 }
 # run <args...>: sets out, code and calls
@@ -155,6 +161,28 @@ if [ "$code" = 1 ] && [ -z "$(deleted)" ] && echo "$out" | grep -q "cleanup.sh s
 fresh; rm "$root/state/stack-cma-desk-edge" "$root/state/namespace" "$root/state/alb" "$root/state/param"; echo error > "$root/state/records"; run core --yes
 if [ "$code" = 1 ] && [ -z "$(deleted)" ] && echo "$out" | grep -q "could not be counted"; then ok "core is refused when the session records cannot be counted"; else no "core is refused when the session records cannot be counted" "$out"$'\n'"$(deleted)"; fi
 
+# memory stores live in CMA, outside the stacks: without their records nobody finds them again
+fresh; run memory
+if [ "$code" = 0 ] && [ -z "$(deleted)" ] && echo "$calls" | grep -q "^node memory yes=0 table=cma-desk-sessions$" && echo "$out" | tail -1 | grep -q "nothing was changed"; then
+  ok "without --yes, memory only counts the stores"
+else no "without --yes, memory only counts the stores" "$out"$'\n'"$calls"; fi
+
+fresh; echo 2 > "$root/state/memrecords"; run memory --yes
+if [ "$code" = 0 ] && echo "$calls" | grep -q "^node memory yes=1 table=cma-desk-sessions$" && [ "$(cat "$root/state/memrecords")" = 0 ]; then
+  ok "memory --yes deletes the stores and their records"
+else no "memory --yes deletes the stores and their records" "$out"$'\n'"$calls"; fi
+
+fresh; rm "$root/state/stack-cma-desk-core"; run memory --yes
+if [ "$code" = 0 ] && ! echo "$calls" | grep -q "^node" && echo "$out" | grep -q "no session table"; then
+  ok "memory has nothing to do without the session table"
+else no "memory has nothing to do without the session table" "$out"$'\n'"$calls"; fi
+
+fresh; rm "$root/state/stack-cma-desk-edge" "$root/state/namespace" "$root/state/alb" "$root/state/param"; echo 2 > "$root/state/memrecords"; run core --yes
+if [ "$code" = 1 ] && [ -z "$(deleted)" ] && echo "$out" | grep -q "cleanup.sh memory --yes"; then ok "core is refused while memory stores are recorded"; else no "core is refused while memory stores are recorded" "$out"$'\n'"$(deleted)"; fi
+
+fresh; rm "$root/state/stack-cma-desk-edge" "$root/state/namespace" "$root/state/alb" "$root/state/param"; echo error > "$root/state/memrecords"; run core --yes
+if [ "$code" = 1 ] && [ -z "$(deleted)" ] && echo "$out" | grep -q "memory store records could not be counted"; then ok "core is refused when the memory store records cannot be counted"; else no "core is refused when the memory store records cannot be counted" "$out"$'\n'"$(deleted)"; fi
+
 # a check that cannot be made is a failed check
 gone() { rm -f "$root/state/stack-cma-desk-edge" "$root/state/namespace" "$root/state/alb" "$root/state/param"; }
 for broken in "ssm get-parameter" "get namespace" "describe-load-balancers" "describe-stacks.*cma-desk-edge"; do
@@ -178,12 +206,12 @@ else no "runner-images keeps the image the runtime uses" "$out"$'\n'"$calls"; fi
 
 fresh; run all --yes
 order=$(deleted | sed -E 's/^(aws|kubectl|node) //' | awk '
-  /^sessions/ {print "sessions"} /^agent/ {print "agent"}
+  /^sessions/ {print "sessions"} /^memory/ {print "memory"} /^agent/ {print "agent"}
   /delete-stack/ {for (i = 1; i <= NF; i++) if ($i == "--stack-name") print "stack:" $(i + 1)}
   /delete ingress/ {print "ingress"} /delete namespace/ {print "namespace"}
   /s3 rm/ {print "bucket"} /batch-delete-image/ {print "images"}' | tr '\n' ' ')
-want="sessions agent stack:cma-desk-edge ingress namespace bucket images images stack:cma-desk-core stack:cma-desk-web-search "
-if [ "$code" = 0 ] && [ "$order" = "$want" ] && [ "$(ls "$root/state")" = "records" ]; then
+want="sessions memory agent stack:cma-desk-edge ingress namespace bucket images images stack:cma-desk-core stack:cma-desk-web-search "
+if [ "$code" = 0 ] && [ "$order" = "$want" ] && [ "$(ls "$root/state" | tr '\n' ' ')" = "memrecords records " ]; then
   ok "all --yes deletes in the reverse order of the deployment and leaves nothing"
 else no "all --yes deletes in the reverse order of the deployment and leaves nothing" "order: $order"$'\n'"left: $(ls "$root/state" | tr '\n' ' ')"$'\n'"$out"; fi
 

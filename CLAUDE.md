@@ -35,7 +35,7 @@ docs/      구성, 운영 절차, 확인 기록, 구현 참조(reference/), ADR(
 - Node.js 24 이상, ESM. 의존성은 정확한 버전으로 고정하고(`npm install --save-exact`) `package-lock.json`을 커밋한다.
 - 커밋: 원격 `origin`은 GitHub의 공개 저장소 `whchoi98/cma`다. push는 사용자가 말할 때만 한다. 메시지는 영어, AI 표기와 `Co-Authored-By` 없음. 코드 주석은 영어, 문서는 한국어.
 - 문서 언어의 예외: `CHANGELOG.md`, `docs/reference/`, `docs/decisions/`, `docs/runbooks/`는 영어와 한국어를 한 파일에 함께 쓴다(영어가 먼저). `/project-init:sync-docs`와 `check-bilingual.py`가 이 형식을 점검한다.
-- 환경 식별자(계정 ID, ARN, CloudFront 주소, 보안 그룹과 subnet과 VPC ID, 런타임과 에이전트와 세션 ID, Cognito 풀 ID와 도메인)는 커밋하지 않는다. 실제 값은 `infra/env.local.sh`(gitignore)에만 둔다. 커밋 전에 `scripts/check-identifiers.sh`가 통과해야 한다.
+- 환경 식별자(계정 ID, ARN, CloudFront 주소, 보안 그룹과 subnet과 VPC ID, 런타임과 에이전트와 세션 ID, memory store와 memory의 ID, Cognito 풀 ID와 도메인)는 커밋하지 않는다. 실제 값은 `infra/env.local.sh`(gitignore)에만 둔다. 커밋 전에 `scripts/check-identifiers.sh`가 통과해야 한다.
 - 비밀 값(로그인 암호, Seoul API 키, origin 확인 헤더 값, 쿠키 서명 키)은 저장소, 스택 출력, 로그, 터미널 출력에 남기지 않는다. `GetAgentRuntime` 결과의 환경 변수 필드는 조회하지 않는다.
 - AWS 번들(tool runner 바이너리, Dockerfile, 템플릿)은 커밋하지 않는다(`runner/.bundle/`). AWS Intellectual Property License로 제공되고 CMA 사용 목적으로만 쓸 수 있다.
 - 공유 자원은 추가만 한다. `seoul_opendata_mcp`, `seoul-workshop-gateway`, `icn-eks-01`의 공용 구성과 다른 네임스페이스, 개발 서버 역할은 변경하지 않는다. 만든 자원은 사용자의 말 없이 삭제하지 않는다.

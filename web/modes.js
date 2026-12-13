@@ -14,6 +14,10 @@ export const MODE_LABELS = { ask: 'ask permissions', auto: 'auto mode', plan: 'p
 // Tools a mode can ask about. `mcp:web` is every tool of the `web` MCP server.
 export const ASKABLE = ['bash', 'write', 'edit', 'mcp:web'];
 
+// The tools that read and write the memory store attached to a session. CMA runs them
+// itself. A session with a store is refused without this toolset, so every mode carries it.
+export const MEMORY_TOOLSET = 'memory_toolset_20261030';
+
 const ALLOW = 'always_allow';
 // policy of the three writing tools, and of web search, per mode. Plan mode turns the
 // writing tools off: the agent researches and presents a plan (tools.js, ExitPlanMode).
@@ -27,8 +31,10 @@ const POLICY = {
 const policy = (type) => ({ type });
 
 // The `tools` array of an agent or a session for one mode: the built-in tools, the two MCP
-// servers and the custom tools the web app answers. A tool named in `allowTools` ("don't
-// ask again") is always allowed. Names outside ASKABLE are ignored.
+// servers, the memory tools and the custom tools the web app answers. A tool named in
+// `allowTools` ("don't ask again") is always allowed. Names outside ASKABLE are ignored.
+// The memory tools are never asked about: the service takes no `auto` policy for them, and
+// what they write stays in the user's own store, where /memory shows and changes it.
 export function toolsForMode(mode, allowTools = []) {
   if (!Object.hasOwn(POLICY, mode)) throw new Error(`unknown mode: ${mode}`);
   const allowed = new Set(allowTools.filter((name) => ASKABLE.includes(name)));
@@ -41,6 +47,7 @@ export function toolsForMode(mode, allowTools = []) {
     },
     { type: 'mcp_toolset', mcp_server_name: 'seoul', default_config: { enabled: true, permission_policy: policy(ALLOW) } },
     { type: 'mcp_toolset', mcp_server_name: 'web', default_config: { enabled: true, permission_policy: pick('mcp:web', POLICY[mode].web) } },
+    { type: MEMORY_TOOLSET, default_config: { enabled: true, permission_policy: policy(ALLOW) } },
     ...CUSTOM_TOOLS,
   ];
 }

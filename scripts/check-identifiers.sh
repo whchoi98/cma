@@ -24,7 +24,7 @@ subnet-id	(^|[^A-Za-z0-9])subnet-[0-9a-f]{8,17}([^0-9a-f]|$)
 vpc-id	(^|[^A-Za-z0-9])vpc-[0-9a-f]{8,17}([^0-9a-f]|$)
 prefix-list-id	(^|[^A-Za-z0-9])pl-[0-9a-f]{8,17}([^0-9a-f]|$)
 internal-alb-name	internal-[a-z0-9-]+\.[a-z0-9-]+\.elb\.amazonaws\.com
-cma-agent-or-session-id	(agent|sesn)_01[A-Za-z0-9]{18,}
+cma-resource-id	(agent|sesn|memstore|memver|mem)_01[A-Za-z0-9]{18,}
 cognito-pool-id	[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]{9}([^A-Za-z0-9]|$)
 cognito-domain	[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com
 agentcore-runtime-id	(cma_desk_runner|seoul_opendata_mcp|seoul_workshop_mcp)-[A-Za-z0-9]{10}([^A-Za-z0-9]|$)

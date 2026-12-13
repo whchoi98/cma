@@ -69,8 +69,10 @@ test('create stores the owner record with model, mode and title', async (t) => {
   const s = await start(t);
   const res = await s.call('alice', 'POST', '/api/sessions', { model: 'haiku', mode: 'auto', title: `  ${'가'.repeat(250)}  ` });
   assert.equal(res.status, 201);
-  assert.deepEqual(res.body, { id: 'sesn_1', model: 'haiku', mode: 'auto', title: '가'.repeat(200) });
-  assert.deepEqual(s.cma.calls[0], ['createSession', { model: 'global.anthropic.claude-haiku-5-5', tools: toolsForMode('auto'), title: '가'.repeat(200) }]);
+  assert.deepEqual(res.body, { id: 'sesn_1', model: 'haiku', mode: 'auto', title: '가'.repeat(200), memory: true });
+  // the memory store of the user is made first and goes with the session (memory.test.js)
+  assert.deepEqual(s.cma.calls.map((call) => call[0]), ['createMemoryStore', 'createSession']);
+  assert.deepEqual(s.cma.calls[1], ['createSession', { model: 'global.anthropic.claude-haiku-5-5', tools: toolsForMode('auto'), title: '가'.repeat(200), memoryStoreId: await s.store.getMemoryStore('alice') }]);
   assert.deepEqual(await s.store.getSession('alice', 'sesn_1'), { id: 'sesn_1', title: '가'.repeat(200), model: 'haiku', mode: 'auto', allowTools: [], toolsDirty: false, planTold: false, createdAt: '2026-12-10T01:00:00.000Z' });
   const untitled = await s.call('alice', 'POST', '/api/sessions', { model: 'sonnet', mode: 'ask' });
   assert.equal(untitled.body.title, 'New session');
@@ -83,7 +85,8 @@ test('create removes the cma session again when the owner record cannot be writt
   const s = await start(t, { store });
   const res = await s.call('alice', 'POST', '/api/sessions', { model: 'sonnet', mode: 'ask' });
   assert.equal(res.status, 500);
-  assert.deepEqual(s.cma.calls.map((c) => c[0]), ['createSession', 'deleteSession']);
+  // the session goes; the memory store of the user stays on record for the next session
+  assert.deepEqual(s.cma.calls.map((c) => c[0]), ['createMemoryStore', 'createSession', 'deleteSession']);
 });
 
 test('get answers the record with the status of the cma session', async (t) => {

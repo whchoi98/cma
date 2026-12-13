@@ -5,7 +5,7 @@
 // Markdown.
 import { memo, useState } from 'react';
 import { PLAN, QUESTION, TODO, parseAnswers, planOutcome, questionsOf, todosOf } from './custom.js';
-import { editDiff, fileSummary, labelParts, previewLines, searchResults } from './format.js';
+import { editDiff, fileSummary, labelParts, memoryView, previewLines, searchResults } from './format.js';
 import { getLang, t } from './i18n.js';
 import { DiffLines, TodoList } from './Lists.jsx';
 import { ExternalLink, Markdown } from './Markdown.jsx';
@@ -112,19 +112,27 @@ function toolState(row, running) {
   return running ? 'is-running' : 'is-idle';
 }
 
+// The lines of a change (editDiff's), cut to a few until expanded.
+function Diff({ lines, expanded, onToggle }) {
+  const shown = expanded ? lines.slice(0, EXPANDED_LINES) : lines.slice(0, SHOWN_DIFF);
+  return (
+    <>
+      {shown.length > 0 ? <DiffLines lines={shown} /> : null}
+      {lines.length > shown.length ? <More expanded={false} onToggle={onToggle} label={t(expanded ? 'tool.cut' : 'tool.more', { n: lines.length - shown.length })} /> : null}
+    </>
+  );
+}
+
 // Under a write, an edit or a read that worked: what it did in one line, then the content
 // written, the lines changed, or (expanded only) the text read. The tool's own result line
 // says less than the call's input does.
 function FileResult({ row, summary, expanded, onToggle }) {
   const line = t(summary.key, summary.vars);
   if (row.key === 'edit') {
-    const { lines } = editDiff(row.input.old_string, row.input.new_string);
-    const shown = expanded ? lines.slice(0, EXPANDED_LINES) : lines.slice(0, SHOWN_DIFF);
     return (
       <>
         <div>{line}</div>
-        {shown.length > 0 ? <DiffLines lines={shown} /> : null}
-        {lines.length > shown.length ? <More expanded={false} onToggle={onToggle} label={t(expanded ? 'tool.cut' : 'tool.more', { n: lines.length - shown.length })} /> : null}
+        <Diff lines={editDiff(row.input.old_string, row.input.new_string).lines} expanded={expanded} onToggle={onToggle} />
       </>
     );
   }
@@ -144,7 +152,38 @@ function FileResult({ row, summary, expanded, onToggle }) {
   );
 }
 
+// Under a finished call of a memory tool (format.js memoryView): what it did in one line,
+// then the text saved, the lines changed, the entries found, or (expanded only) the text
+// read. A view without such a line is what the service said, as plain output.
+function MemoryResult({ view, expanded, onToggle }) {
+  if (!view.key) return <Output text={view.text} expanded={expanded} onToggle={onToggle} />;
+  const line = t(view.key, view.vars);
+  if (view.fold) {
+    return (
+      <>
+        <More expanded={expanded} onToggle={onToggle} label={line} />
+        {expanded ? <Output text={view.text} expanded onToggle={onToggle} /> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <div>{line}</div>
+      {view.lines ? <Diff lines={view.lines} expanded={expanded} onToggle={onToggle} /> : null}
+      {view.text ? <Output text={view.text} expanded={expanded} onToggle={onToggle} /> : null}
+    </>
+  );
+}
+
 function ToolResult({ row, running, expanded, onToggle }) {
+  const memory = memoryView(row);
+  if (memory) {
+    return (
+      <Under>
+        <MemoryResult view={memory} expanded={expanded} onToggle={onToggle} />
+      </Under>
+    );
+  }
   const summary = fileSummary(row);
   if (summary) {
     return (

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MODELS, MODES, MODE_LABELS, ASKABLE, toolsForMode, nextMode, modelById, modelByKey } from '../modes.js';
+import { MODELS, MODES, MODE_LABELS, ASKABLE, MEMORY_TOOLSET, toolsForMode, nextMode, modelById, modelByKey } from '../modes.js';
 import { CUSTOM_TOOLS } from '../tools.js';
 
 const toolset = (tools) => tools.find((x) => x.type === 'agent_toolset_20260401');
@@ -43,12 +43,12 @@ test('allowTools ignores a name that is not askable', () => {
   assert.deepEqual(toolsForMode('ask', ['read', 'mcp:seoul', '__proto__']), toolsForMode('ask'));
 });
 
-test('every mode carries the three toolsets and the three custom tools, and never web_fetch or web_search', () => {
+test('every mode carries the four toolsets and the three custom tools, and never web_fetch or web_search', () => {
   for (const mode of MODES) {
     const t = toolsForMode(mode);
-    assert.deepEqual(t.map((x) => x.type), ['agent_toolset_20260401', 'mcp_toolset', 'mcp_toolset', 'custom', 'custom', 'custom']);
-    assert.deepEqual(t.slice(3), CUSTOM_TOOLS);
-    assert.ok(t.slice(0, 3).every((x) => x.default_config.enabled === true));
+    assert.deepEqual(t.map((x) => x.type), ['agent_toolset_20260401', 'mcp_toolset', 'mcp_toolset', 'memory_toolset_20261030', 'custom', 'custom', 'custom']);
+    assert.deepEqual(t.slice(4), CUSTOM_TOOLS);
+    assert.ok(t.slice(0, 4).every((x) => x.default_config.enabled === true));
     assert.ok(toolset(t).configs.every((c) => !['web_fetch', 'web_search'].includes(c.name)));
     if (mode !== 'plan') assert.ok(toolset(t).configs.every((c) => c.enabled === true));
   }
@@ -66,6 +66,18 @@ test('plan mode keeps the writing tools off whatever the user allowed before', (
   const t = toolsForMode('plan', ['bash', 'write', 'mcp:web']);
   assert.ok(toolset(t).configs.every((c) => c.enabled === false));
   assert.equal(mcp(t, 'web').default_config.permission_policy.type, 'always_allow');
+});
+
+// A session with a memory store attached is refused without this toolset, and the service
+// takes no `auto` policy for it (docs/verification/memory-store.md).
+test('the memory toolset is in every mode, allowed without a question, whatever the user allowed', () => {
+  assert.equal(MEMORY_TOOLSET, 'memory_toolset_20261030');
+  for (const mode of MODES) {
+    for (const allowed of [[], ['bash', 'write', 'edit', 'mcp:web']]) {
+      const memory = toolsForMode(mode, allowed).find((x) => x.type === MEMORY_TOOLSET);
+      assert.deepEqual(memory, { type: 'memory_toolset_20261030', default_config: { enabled: true, permission_policy: { type: 'always_allow' } } });
+    }
+  }
 });
 
 test('unknown mode throws', () => assert.throws(() => toolsForMode('nope'), /unknown mode/));

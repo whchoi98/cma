@@ -6,6 +6,7 @@ import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { AuthError } from './auth.js';
 import { publicCode } from './cma.js';
+import { createUserMemory, registerMemoryRoutes } from './memory.js';
 import { registerSessionRoutes } from './sessions.js';
 
 const CSP = "default-src 'self'; img-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -16,6 +17,7 @@ export const ERROR_STATUS = Object.freeze({
   not_found: 404,
   invalid_request: 400,
   session_running: 409,
+  conflict: 409,
   too_large: 413,
   daily_limit: 429,
   rate_limited: 429,
@@ -197,7 +199,12 @@ export function createServer({ config, auth, store, cma, files, skills, log, sta
   };
 
   router.get('/api/me', async (ctx) => ctx.json(200, { sub: ctx.user.sub, username: ctx.user.username }));
-  if (store && cma) registerSessionRoutes(router, { config, store, cma, files, now, log });
+  if (store && cma) {
+    // memory across sessions, where the CMA client has the calls for it
+    const memory = typeof cma.createMemoryStore === 'function' ? createUserMemory({ store, cma, log }) : null;
+    registerSessionRoutes(router, { config, store, cma, files, memory, now, log });
+    if (memory) registerMemoryRoutes(router, { memory, cma });
+  }
   if (skills) {
     router.get('/api/skills', async (ctx) => {
       let list;

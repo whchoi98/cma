@@ -1,5 +1,6 @@
 // Sample mode: an in-memory stand-in for CMA that replays scripted turns, so the screen can
 // be shown and tested without AWS. It has the methods of createCma (cma.js).
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CmaError, STREAM_READY } from './cma.js';
 import { openedFile, uploadKey } from './files.js';
@@ -11,11 +12,85 @@ const THREAD = 'sthr_sample';
 const INTERRUPTED = 'Tool execution was interrupted before completion. Please retry.';
 const ID_KEYS = ['model_request_start_id', 'tool_use_id', 'mcp_tool_use_id'];
 const DELTA_CHARS = 12;
+const NO_STORE = 'memstore_none'; // what a tool call names in a session without a memory store
 const isDelta = (frame) => frame.type === 'event_start' || frame.type === 'event_delta';
 const isToolUse = (event) => event.type === 'agent.tool_use' || event.type === 'agent.mcp_tool_use';
 const textBlock = (text) => [{ type: 'text', text }];
 
 export const loadSampleScript = () => JSON.parse(readFileSync(new URL('./sample-events.json', import.meta.url), 'utf8'));
+
+// Memory stores kept in this process, with the calls and the answers of createCma's
+// (cma.js): a path that exists and a stale hash are a conflict, and a store or a memory
+// that is not there is not found. `write` is what the sample agent's memory_write does.
+export function createSampleMemory({ now = Date.now } = {}) {
+  const stores = new Map(); // store id -> Map(memory id -> { id, path, content, updatedAt })
+  let made = 0;
+  const nextId = (prefix) => `${prefix}_sample${String((made += 1)).padStart(4, '0')}`;
+  const gone = (what) => new CmaError('not_found', 404, `no such ${what}`);
+  const hash = (text) => createHash('sha256').update(text).digest('hex');
+  const entry = ({ id, path, content, updatedAt }) => ({ id, path, size: Buffer.byteLength(content), sha: hash(content), updatedAt });
+  const stamp = () => new Date(now()).toISOString();
+  function storeOf(id) {
+    const store = stores.get(id);
+    if (!store) throw gone('memory store');
+    return store;
+  }
+  function memoryOf(storeId, memoryId) {
+    const memory = storeOf(storeId).get(memoryId);
+    if (!memory) throw gone('memory');
+    return memory;
+  }
+  const atPath = (store, path) => [...store.values()].find((memory) => memory.path === path);
+  function add(store, path, content) {
+    const memory = { id: nextId('mem'), path, content, updatedAt: stamp() };
+    store.set(memory.id, memory);
+    return memory;
+  }
+
+  return {
+    async createMemoryStore() {
+      const id = nextId('memstore');
+      stores.set(id, new Map());
+      return { id };
+    },
+    async memoryStoreExists(id) {
+      return stores.has(id);
+    },
+    async deleteMemoryStore(id) {
+      stores.delete(id);
+    },
+    async listMemories(storeId) {
+      return [...storeOf(storeId).values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map(entry);
+    },
+    async getMemory(storeId, memoryId) {
+      const memory = memoryOf(storeId, memoryId);
+      return { ...entry(memory), content: memory.content };
+    },
+    async createMemory(storeId, { path, content }) {
+      const store = storeOf(storeId);
+      if (atPath(store, path)) throw new CmaError('conflict', 409, 'a memory already exists at this path');
+      return entry(add(store, path, content));
+    },
+    async updateMemory(storeId, memoryId, { content, sha }) {
+      const memory = memoryOf(storeId, memoryId);
+      if (hash(memory.content) !== sha) throw new CmaError('conflict', 409, 'the memory changed since it was read');
+      Object.assign(memory, { content, updatedAt: stamp() });
+      return entry(memory);
+    },
+    async deleteMemory(storeId, memoryId) {
+      memoryOf(storeId, memoryId);
+      stores.get(storeId).delete(memoryId);
+    },
+    // Creates the memory at `path` or replaces its text. Nothing happens without the store.
+    write(storeId, path, content) {
+      const store = stores.get(storeId);
+      if (!store) return;
+      const memory = atPath(store, path);
+      if (memory) Object.assign(memory, { content, updatedAt: stamp() });
+      else add(store, path, content);
+    },
+  };
+}
 
 // The permission policy the session's tools give one tool call.
 function policyOf(tools, event) {
@@ -82,10 +157,13 @@ function addUsage(total, part) {
 // in a custom tool call, which always waits for its result.
 // A special turn takes no place in that order: `plan` answers every message of a session in
 // plan mode, `image` a message with an image, `bash` a line that starts with "!", and one
-// with `match` a message that holds one of those words.
+// with `match` a message that holds one of those words. In a turn with `match`, `{text}` is
+// the message and `{store}` the memory store of the session; a memory_write call of the
+// script writes into that store, so /memory shows what the sample agent saved.
 export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now } = {}) {
   if (!Array.isArray(script?.turns) || script.turns.length === 0) throw new Error('the sample script has no turns');
   const sessions = new Map();
+  const { write: writeMemory, ...memory } = createSampleMemory({ now });
   let created = 0;
 
   const notFound = (id) => new CmaError('not_found', 404, `session ${id} does not exist`);
@@ -106,6 +184,7 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
       out = { ...frame, processed_at: new Date(now()).toISOString() };
       session.events.push(out);
       if (isToolUse(out)) session.open.set(out.id, out.type);
+      if (out.type === 'agent.tool_use' && out.name === 'memory_write' && session.memoryStoreId) writeMemory(session.memoryStoreId, out.input.path, out.input.content);
       if (out.type.endsWith('tool_result')) session.open.delete(out.tool_use_id ?? out.mcp_tool_use_id);
       if (out.type === 'session.status_running') session.status = 'running';
       if (out.type === 'session.status_idle') session.status = 'idle';
@@ -188,7 +267,7 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
     if (special.bash && text.startsWith('!')) return { turn: special.bash, vars: { command: text.slice(1).trim() } };
     const lower = text.toLowerCase();
     const matched = Object.values(special).find((turn) => turn.match?.some((word) => lower.includes(word)));
-    if (matched) return { turn: matched, vars: {} };
+    if (matched) return { turn: matched, vars: { text: text.trim(), store: session.memoryStoreId ?? NO_STORE } };
     const turn = script.turns[session.turn % script.turns.length];
     session.turn += 1;
     return { turn, vars: {} };
@@ -266,10 +345,12 @@ export function createSampleCma(script, { frameMs = 40, sleep = (ms) => new Prom
   }
 
   return {
-    async createSession({ model, tools, title }) {
+    ...memory,
+
+    async createSession({ model, tools, title, memoryStoreId = null }) {
       created += 1;
       const id = `sesn_sample${String(created).padStart(4, '0')}${Math.floor(now()).toString(36)}`;
-      sessions.set(id, { id, model, title, tools, status: 'idle', events: [], subscribers: new Set(), open: new Map(), usage: noUsage(), queue: [], turn: 0, counter: 0, run: null, pending: null, answered: new Set() });
+      sessions.set(id, { id, model, title, tools, memoryStoreId, status: 'idle', events: [], subscribers: new Set(), open: new Map(), usage: noUsage(), queue: [], turn: 0, counter: 0, run: null, pending: null, answered: new Set() });
       return { id, status: 'idle' };
     },
 

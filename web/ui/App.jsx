@@ -11,6 +11,8 @@ import { exportMarkdown, exportName, lastAnswer } from './export.js';
 import { toolKey, typedLines } from './format.js';
 import { errorText, setLang, t } from './i18n.js';
 import { mentionPrefix } from './keys.js';
+import { memoryMissing } from './memory.js';
+import { MemoryDialog } from './MemoryDialog.jsx';
 import { configNote, contextNote, helpNote, mcpNote, modeLabel, modelNotice, permissionsNote, skillsNote, statusNote, todosNote, unknownNote, usageNote } from './notes.js';
 import { PermissionDialog } from './PermissionDialog.jsx';
 import { choiceToBody, createAnswerGate, decide, nextMode, typedBashCall } from './permission.js';
@@ -121,6 +123,7 @@ export function App() {
   const [images, setImages] = useState([]); // images that go with the next message: { id, name, mediaType, data, chars }
   const tries = useRef(new Map()); // how often the answer to a task list failed, by the id of the call
   const [hint, setHint] = useState(null); // a line shown for a moment under the prompt
+  const [memoryInput, setMemoryInput] = useState(null); // the line that opened the memory dialog, while it is open
   const hintTimer = useRef(null);
   const switching = useRef(false); // a mode change is on its way
   const gate = useRef(null); // holds permission answers until the session waits for them
@@ -320,7 +323,7 @@ export function App() {
   }, [customAutoIds]);
   const customWaiting = waitsForUser(state.custom, sent);
   const customAsk = ask ? null : (customWaiting.find((call) => call.name === QUESTION || call.name === PLAN) ?? null);
-  const dialogId = askId ?? customAsk?.id ?? null;
+  const dialogId = askId ?? customAsk?.id ?? (memoryInput === null ? null : 'memory');
 
   // the number on the app's icon: the questions that wait for an answer
   const waiting = state.pending.filter((item) => !sent.includes(item.id) && !auto.includes(item)).length + customWaiting.length;
@@ -420,6 +423,7 @@ export function App() {
     setCreating(true);
     try {
       const created = await api.createSession({ model: modelKey, mode: modeKey });
+      if (memoryMissing(config, created)) flash(t('memory.sessionOff'));
       carry.current = { id: created.id, ...handoff };
       await refreshSessions();
       setDrawerOpen(false);
@@ -700,6 +704,10 @@ export function App() {
     else if (name === 'plan') runPlan(args, say);
     else if (name === 'mcp') addNote(input, mcpNote({ mcp: config?.mcp, regions: config?.regions }));
     else if (name === 'skills') addNote(input, skillsNote(skills));
+    else if (name === 'memory') {
+      if (config?.memory) setMemoryInput(input);
+      else say(t('memory.off'), 'error');
+    }
     else if (name === 'clear') startSession(model?.key, mode);
     else if (name === 'logout') signOut();
     else if (name === 'resume') {
@@ -806,7 +814,17 @@ export function App() {
     if (!window.matchMedia(TOUCH).matches) prompt.current?.focus();
   }
 
-  const hiddenCommands = [...(install === 'available' || install === 'ios' ? [] : ['install']), ...(config && !config.modes.includes('plan') ? ['plan'] : [])];
+  const hiddenCommands = [
+    ...(install === 'available' || install === 'ios' ? [] : ['install']),
+    ...(config && !config.modes.includes('plan') ? ['plan'] : []),
+    ...(config && !config.memory ? ['memory'] : []),
+  ];
+
+  // The memory dialog closed: the command gets its line of output, as every command does.
+  function closeMemory({ count }) {
+    addNote(memoryInput, [line(count === null ? t('memory.closed') : t('tool.memoryCount', { n: count }))]);
+    setMemoryInput(null);
+  }
 
   // the line under the prompt: a hint on the left, the model and the permission mode on the right
   const foot = (
@@ -921,7 +939,14 @@ export function App() {
           {signedIn ? (
             <div className="dock">
               <StatusLine state={state} link={link} quiet={quiet} />
-              {ask ? (
+              {memoryInput !== null ? (
+                // it stays until the user closes it: a question of the agent waits behind it,
+                // so nothing typed in the editor is lost
+                <>
+                  <MemoryDialog onClose={closeMemory} />
+                  {foot}
+                </>
+              ) : ask ? (
                 <>
                   <PermissionDialog key={ask.id} pending={ask} canRemember={(config?.askable ?? []).includes(ask.key)} onChoice={(choice, denyMessage) => answer(ask, choice, denyMessage)} />
                   {foot}

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatToolLabel, labelParts, previewLines, resultText, searchResults, toolKey } from '../ui/format.js';
+import { formatToolLabel, labelParts, memoryView, previewLines, resultText, searchResults, toolKey } from '../ui/format.js';
+import { STRINGS } from '../ui/i18n.js';
+import { fromEvents } from '../ui/state.js';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const builtin = (name, input) => ({ type: 'agent.tool_use', name, input });
@@ -136,4 +138,115 @@ test('labelParts splits a label into the tool name and its arguments', () => {
   assert.deepEqual(labelParts('Bash()'), ['Bash', '()']);
   assert.deepEqual(labelParts('plain'), ['plain', '']);
   assert.deepEqual(labelParts(''), ['', '']);
+});
+
+// ---------------------------------------------------------------- memory tools
+
+const memoryRows = (name) => fromEvents(fixture(name)).rows.filter((row) => row.kind === 'tool');
+
+test('a memory call is labelled with what it does and the path, never with the store', () => {
+  const use = (name, input) => formatToolLabel(builtin(name, { store: 'memstore_01AbCdEf', ...input }));
+  assert.equal(use('memory_read', { path: '/user/preferences.md' }), 'Memory(read /user/preferences.md)');
+  assert.equal(use('memory_write', { path: '/user/notes.md', content: '표로 답한다\n' }), 'Memory(write /user/notes.md)');
+  assert.equal(use('memory_append', { path: '/user/notes.md', content: '- 한국어' }), 'Memory(append /user/notes.md)');
+  assert.equal(use('memory_str_replace', { path: '/user/notes.md', old_str: 'a', new_str: 'b' }), 'Memory(update /user/notes.md)');
+  assert.equal(use('memory_delete', { path: '/notes/old.md' }), 'Memory(delete /notes/old.md)');
+  assert.equal(use('memory_list', {}), 'Memory(list)');
+  assert.equal(use('memory_search', { query: '성동구' }), 'Memory(search "성동구")');
+  // a memory tool this table does not know still keeps the store out of the label
+  assert.equal(use('memory_move', { path: '/a.md', to: '/b.md' }), 'Memory(move /a.md)');
+  assert.equal(use('memory_stats', {}), 'Memory(stats)');
+  assert.deepEqual(labelParts('Memory(search "성동구")'), ['Memory', '(search "성동구")']);
+  // the recorded calls of the service
+  const labels = memoryRows('memory-tools').map((row) => row.label);
+  assert.deepEqual(labels.slice(0, 3), ['Memory(list)', 'Memory(search "성동구")', 'Memory(append /user/preferences.md)']);
+  for (const label of [...labels, ...memoryRows('memory-save').map((row) => row.label)]) assert.doesNotMatch(label, /memstore_/);
+});
+
+test('a memory write and an append show the text that was saved', () => {
+  const [, write] = memoryRows('memory-save');
+  assert.deepEqual(memoryView(write), {
+    key: 'tool.memoryWrote',
+    vars: { n: 3, path: '/user/preferences.md' },
+    text: '사용자 선호: 답변은 표 형식, 담당 지역은 성동구\n- 응답 형식: 표(table)로 받는 것을 선호\n- 담당 지역: 서울 성동구 (지역 관련 질문 시 기본값으로 활용)\n',
+  });
+  const append = memoryRows('memory-tools').find((row) => row.key === 'memory_append');
+  assert.deepEqual(memoryView(append), { key: 'tool.memoryAppended', vars: { n: 1, path: '/user/preferences.md' }, text: '- 선호 언어: 한국어' });
+});
+
+test('a memory update shows the lines that changed, a delete says which path went', () => {
+  const rows = memoryRows('memory-tools');
+  const replaced = rows.filter((row) => row.key === 'memory_str_replace' && !row.result.isError)[0];
+  assert.deepEqual(memoryView(replaced), {
+    key: 'tool.memoryUpdated',
+    vars: { path: '/user/preferences.md', added: 1, removed: 1 },
+    lines: [{ sign: '-', text: '담당 지역은 성동구' }, { sign: '+', text: '담당 지역은 마포구' }],
+  });
+  const deleted = rows.filter((row) => row.key === 'memory_delete' && !row.result.isError)[0];
+  assert.deepEqual(memoryView(deleted), { key: 'tool.memoryDeleted', vars: { path: '/notes/old.md' } });
+});
+
+test('a memory read folds to a line count and holds the stored text alone', () => {
+  const [read] = memoryRows('memory-recall');
+  assert.deepEqual(memoryView(read), {
+    key: 'tool.readLines',
+    vars: { n: 3 },
+    text: '사용자 선호: 답변은 표 형식, 담당 지역은 성동구\n- 응답 형식: 표(table)로 받는 것을 선호\n- 담당 지역: 서울 성동구 (지역 관련 질문 시 기본값으로 활용)\n',
+    fold: true,
+  });
+});
+
+test('a memory list and a search show the entries without the store, the markers and the note to the model', () => {
+  const [list, search] = memoryRows('memory-tools');
+  assert.deepEqual(memoryView(list), {
+    key: 'tool.memoryCount',
+    vars: { n: 2 },
+    text: '- 43 bytes, changed 2026-12-12T15:37:28Z: /notes/old.md\n    지난 주 메모: 지워도 되는 내용\n- 115 bytes, changed 2026-12-12T15:37:28Z: /user/preferences.md\n    사용자 선호: 답변은 표 형식, 담당 지역은 성동구',
+  });
+  assert.deepEqual(memoryView(search), {
+    key: 'tool.memoryMatches',
+    vars: { n: 1 },
+    text: '/user/preferences.md (115 bytes)\n      1  사용자 선호: 답변은 표 형식, 담당 지역은 성동구\n      3  - 담당 지역: 성동구',
+  });
+});
+
+test('a memory call that failed shows what the service said, cleaned', () => {
+  const failed = memoryRows('memory-tools').filter((row) => row.result.isError);
+  assert.equal(failed.length, 2);
+  const [replace, remove] = failed.map(memoryView);
+  assert.deepEqual(Object.keys(replace), ['text']);
+  assert.match(replace.text, /^You have not seen the current text of \/user\/preferences\.md\. old_str is in its current text 2 times/);
+  assert.match(replace.text, /\n- 선호 언어: 한국어$/);
+  assert.equal(remove.text, 'You have not seen the current text of /notes/old.md. Nothing was written. Read the memory with memory_read, then call again.');
+  for (const view of [replace, remove]) assert.doesNotMatch(view.text, /memory-text-|memstore_/);
+});
+
+test('after its store was deleted a memory call says so, and a list without a store names no store id', () => {
+  // docs/verification/memory-store.md (24): the store was deleted while the session was open
+  const [write, list] = memoryRows('memory-gone');
+  assert.equal(write.result.isError, true);
+  assert.deepEqual(memoryView(write), { text: 'The memory store has been deleted. Nothing was read or written, and trying again will not help.' });
+  // called without `store` the tool lists the stores attached to the session, by id
+  assert.equal(list.label, 'Memory(list)');
+  assert.deepEqual(memoryView(list), {
+    text: '- the store (read_write)\n    name: cma-desk-spike-memory\n    description: Preferences of the user and what earlier sessions learned.',
+  });
+});
+
+test('memoryView: stored text that looks like a marker stays, a result of another shape is cleaned text, other rows are not its business', () => {
+  const row = (key, text, input = {}, isError = false) => ({ kind: 'tool', key, input: { store: 'memstore_01AbCdEf', ...input }, result: { text, isError } });
+  // the closing line is the one that carries the value of the opening line
+  const tricky = 'Read 1 memory from memstore_01AbCdEf.\n\npath: /a.md\n<memory-text-aa11>\n</memory-text-bb22>\nmemstore_keep me\n<memory-text-…> is a word here\n</memory-text-aa11>\n';
+  assert.deepEqual(memoryView(row('memory_read', tricky, { path: '/a.md' })), { key: 'tool.readLines', vars: { n: 3 }, text: '</memory-text-bb22>\nmemstore_keep me\n<memory-text-…> is a word here', fold: true });
+  // no marker lines: the text, with the store named as "the store"
+  assert.deepEqual(memoryView(row('memory_list', 'Memories in memstore_01AbCdEf, in path order.\nThe store holds no memory.')), { text: 'Memories in the store, in path order.\nThe store holds no memory.' });
+  assert.deepEqual(memoryView(row('memory_search', 'Searched for "x". No memory matches.')), { text: 'Searched for "x". No memory matches.' });
+  assert.deepEqual(memoryView(row('memory_stats', 'memstore_01AbCdEf: 3 memories')), { text: 'the store: 3 memories' });
+  // without a result there is nothing to show yet; another tool is not a memory call
+  assert.equal(memoryView({ kind: 'tool', key: 'memory_read', input: {}, result: null }), null);
+  assert.equal(memoryView(row('bash', 'memstore_01AbCdEf')), null);
+  assert.equal(memoryView(undefined), null);
+  for (const key of ['tool.memoryWrote', 'tool.memoryAppended', 'tool.memoryUpdated', 'tool.memoryDeleted', 'tool.memoryCount', 'tool.memoryMatches']) {
+    for (const lang of ['en', 'ko']) assert.ok(Object.hasOwn(STRINGS[lang], key), `${lang}.${key}`);
+  }
 });

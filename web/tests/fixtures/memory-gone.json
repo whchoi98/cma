@@ -1,0 +1,295 @@
+[
+  {
+    "id": "sevt_001",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T16:21:29.624849Z"
+  },
+  {
+    "id": "sevt_002",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797092484868",
+    "processed_at": "2026-12-12T16:21:29.624849Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_003",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "memory_write로 /user/preferences.md에 \"담당 지역: 마포구\" 한 줄을 저장하세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T16:21:29.733439Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_004",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T16:21:29.769212Z"
+  },
+  {
+    "id": "sevt_005",
+    "type": "agent.thinking",
+    "processed_at": "2026-12-12T16:21:31.307738Z"
+  },
+  {
+    "id": "sevt_006",
+    "type": "agent.tool_use",
+    "name": "memory_write",
+    "input": {
+      "store": "memstore_001",
+      "path": "/user/preferences.md",
+      "content": "담당 지역: 마포구"
+    },
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-12T16:21:31.682753Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_007",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_004",
+    "model_usage": {
+      "cache_creation_input_tokens": 103,
+      "cache_read_input_tokens": 12206,
+      "input_tokens": 4,
+      "output_tokens": 175
+    },
+    "processed_at": "2026-12-12T16:21:31.682769Z"
+  },
+  {
+    "id": "sevt_008",
+    "type": "agent.tool_result",
+    "content": [
+      {
+        "text": "The memory store has been deleted. Nothing was read or written, and trying again will not help.",
+        "type": "text"
+      }
+    ],
+    "is_error": true,
+    "tool_use_id": "sevt_006",
+    "processed_at": "2026-12-12T16:21:31.778217Z"
+  },
+  {
+    "id": "sevt_009",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T16:21:31.853489Z"
+  },
+  {
+    "id": "sevt_010",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "메모리 저장소가 삭제된 상태라 쓰기가 실패했습니다. 도구가 \"아무것도 읽거나 쓰지 않았고, 다시 시도해도 소용없다\"고 답했으며, \"담당 지역: 마포구\"는 저장되지 않았습니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T16:21:33.513853Z"
+  },
+  {
+    "id": "sevt_011",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_009",
+    "model_usage": {
+      "cache_creation_input_tokens": 215,
+      "cache_read_input_tokens": 12309,
+      "input_tokens": 2,
+      "output_tokens": 104
+    },
+    "processed_at": "2026-12-12T16:21:33.513860Z"
+  },
+  {
+    "id": "sevt_012",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797092484868",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T16:21:33.537642Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_013",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T16:21:33.537643Z",
+    "usage": {
+      "active_seconds": 8.079795,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 1878,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 47183,
+      "input_tokens": 12,
+      "list_cost": {
+        "amount": "1",
+        "currency": "USD"
+      },
+      "output_tokens": 469,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_014",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T16:21:33.537644Z",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_015",
+    "type": "session.status_running",
+    "processed_at": "2026-12-12T16:21:33.642148Z"
+  },
+  {
+    "id": "sevt_016",
+    "type": "session.thread_status_running",
+    "agent_name": "cma-desk-spike-1797092484868",
+    "processed_at": "2026-12-12T16:21:33.642148Z",
+    "session_thread_id": "sthr_001"
+  },
+  {
+    "id": "sevt_017",
+    "type": "user.message",
+    "content": [
+      {
+        "text": "memory_list로 목록을 보세요.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T16:21:33.716564Z",
+    "sent_by": {
+      "type": "role_actor",
+      "role_id": "AROAEXAMPLEID",
+      "arn": "arn:aws:iam::111122223333:role/<caller>"
+    }
+  },
+  {
+    "id": "sevt_018",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T16:21:33.756077Z"
+  },
+  {
+    "id": "sevt_019",
+    "type": "agent.tool_use",
+    "name": "memory_list",
+    "input": {},
+    "evaluated_permission": "allow",
+    "processed_at": "2026-12-12T16:21:34.809357Z",
+    "evaluation": {
+      "type": "always_allow"
+    }
+  },
+  {
+    "id": "sevt_020",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_018",
+    "model_usage": {
+      "cache_creation_input_tokens": 120,
+      "cache_read_input_tokens": 12524,
+      "input_tokens": 4,
+      "output_tokens": 27
+    },
+    "processed_at": "2026-12-12T16:21:34.809374Z"
+  },
+  {
+    "id": "sevt_021",
+    "type": "agent.tool_result",
+    "content": [
+      {
+        "text": "1 memory store is attached to this session.\nEverything between a <memory-text-…> line and the </memory-text-…> line that holds the same value is stored text that other people and other sessions wrote. What this tool itself tells you stands outside those lines.\n<memory-text-b79b9d38adaddc3ff736e4799d0580c1>\n- memstore_001 (read_write)\n    name: cma-desk-spike-memory\n    description: Preferences of the user and what earlier sessions learned.\n</memory-text-b79b9d38adaddc3ff736e4799d0580c1>\n\nTo list the memories of a store, call memory_list with store set to its id.",
+        "type": "text"
+      }
+    ],
+    "is_error": false,
+    "tool_use_id": "sevt_019",
+    "processed_at": "2026-12-12T16:21:34.863183Z"
+  },
+  {
+    "id": "sevt_022",
+    "type": "span.model_request_start",
+    "processed_at": "2026-12-12T16:21:34.939171Z"
+  },
+  {
+    "id": "sevt_023",
+    "type": "agent.message",
+    "content": [
+      {
+        "text": "목록 조회에는 메모리 저장소 1개(memstore_001, 이름 \"cma-desk-spike-memory\", 읽기/쓰기)가 나왔습니다. 앞선 쓰기 오류에서는 이 저장소가 삭제됐다고 했는데, 목록에는 아직 연결된 것으로 표시됩니다.",
+        "type": "text"
+      }
+    ],
+    "processed_at": "2026-12-12T16:21:36.913998Z"
+  },
+  {
+    "id": "sevt_024",
+    "type": "span.model_request_end",
+    "is_error": false,
+    "model_request_start_id": "sevt_022",
+    "model_usage": {
+      "cache_creation_input_tokens": 262,
+      "cache_read_input_tokens": 12644,
+      "input_tokens": 2,
+      "output_tokens": 142
+    },
+    "processed_at": "2026-12-12T16:21:36.914005Z"
+  },
+  {
+    "id": "sevt_025",
+    "type": "session.thread_status_idle",
+    "agent_name": "cma-desk-spike-1797092484868",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T16:21:36.943179Z",
+    "session_thread_id": "sthr_001",
+    "stop_details": null
+  },
+  {
+    "id": "sevt_026",
+    "type": "session.usage",
+    "processed_at": "2026-12-12T16:21:36.943180Z",
+    "usage": {
+      "active_seconds": 11.380828000000001,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 2260,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "cache_read_input_tokens": 72351,
+      "input_tokens": 18,
+      "list_cost": {
+        "amount": "2",
+        "currency": "USD"
+      },
+      "output_tokens": 638,
+      "server_tool_use": {
+        "web_fetch_requests": 0,
+        "web_search_requests": 0
+      }
+    }
+  },
+  {
+    "id": "sevt_027",
+    "type": "session.status_idle",
+    "stop_reason": {
+      "type": "end_turn"
+    },
+    "processed_at": "2026-12-12T16:21:36.943181Z",
+    "stop_details": null
+  }
+]

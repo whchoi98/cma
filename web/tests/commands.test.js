@@ -87,3 +87,10 @@ test('a command the screen hides is left out of the menu', () => {
   // typed in full it is still the command, so the screen can say why it does nothing
   assert.deepEqual(parseSlash('/install'), { type: 'command', name: 'install', args: '' });
 });
+
+test('/memory is a command, and a server without memory hides it from the menu', () => {
+  assert.deepEqual(parseSlash('/memory'), { type: 'command', name: 'memory', args: '' });
+  assert.ok(COMMANDS.some((command) => command.name === 'memory' && command.descriptionKey === 'cmd.memory'));
+  assert.deepEqual(completions('mem', []).map((item) => item.name), ['memory']);
+  assert.deepEqual(completions('mem', [], ['memory']), []);
+});

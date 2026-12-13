@@ -123,7 +123,7 @@ test('Enter and Tab put the path of the highlighted file in place of the @word',
 test('the command list has the ten new commands, each with a description in both languages', () => {
   assert.deepEqual(
     COMMANDS.map((command) => command.name),
-    ['model', 'clear', 'resume', 'rename', 'plan', 'todos', 'permissions', 'mcp', 'skills', 'usage', 'cost', 'context', 'status', 'config', 'theme', 'export', 'copy', 'help', 'notifications', 'install', 'logout'],
+    ['model', 'clear', 'resume', 'rename', 'plan', 'todos', 'permissions', 'memory', 'mcp', 'skills', 'usage', 'cost', 'context', 'status', 'config', 'theme', 'export', 'copy', 'help', 'notifications', 'install', 'logout'],
   );
   for (const command of COMMANDS) for (const lang of ['en', 'ko']) assert.ok(Object.hasOwn(STRINGS[lang], command.descriptionKey), command.descriptionKey);
   assert.deepEqual(parseSlash('/rename 성수동 주말 계획', []), { type: 'command', name: 'rename', args: '성수동 주말 계획' });

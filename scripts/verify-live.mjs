@@ -5,8 +5,9 @@
 //
 // It creates two temporary users (cma-desk-e2e-<6 hex>) whose random passwords exist only in
 // this process, signs in on the Cognito page, runs the checks, and then deletes the sessions
-// of those users and the users themselves, also when a check fails. The CloudFront address,
-// the Cognito domain and other identifiers are masked in everything it prints.
+// of those users, what the agent remembered for them (their memory stores) and the users
+// themselves, also when a check fails. The CloudFront address, the Cognito domain and other
+// identifiers are masked in everything it prints.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -33,7 +34,9 @@ const mask = (text) => {
   return out
     .replace(/\b\d{12}\b/g, '<account>')
     .replace(/arn:aws[^\s"']+/g, '<arn>')
-    .replace(/sesn_[A-Za-z0-9]+/g, '<session>');
+    .replace(/sesn_[A-Za-z0-9]+/g, '<session>')
+    .replace(/memstore_[A-Za-z0-9]+/g, '<memory store>')
+    .replace(/mem_[A-Za-z0-9]+/g, '<memory>');
 };
 
 // Runs the AWS CLI. `input` goes to standard input, so a password is never an argument.
@@ -101,7 +104,9 @@ async function createUser() {
   const password = `Aa1${randomBytes(24).toString('base64url')}`;
   hidden.push([password, '<password>']);
   await aws(['cognito-idp', 'admin-create-user', '--user-pool-id', pool, '--username', name, '--message-action', 'SUPPRESS']);
-  const user = { name, password, context: null, page: null, sessions: 0, clean: true };
+  // `clean`: no session of the user is left. `stored`: the user may have a memory store
+  // (every session the user starts is given one).
+  const user = { name, password, context: null, page: null, sessions: 0, clean: true, stored: false };
   users.push(user);
   // the argument names standard input; the password itself travels there
   await aws(['cognito-idp', 'admin-set-user-password', '--user-pool-id', pool, '--username', name, '--permanent', '--password', 'file:///dev/stdin'], password);
@@ -216,6 +221,16 @@ async function deleteSessions(user) {
   return sessions.length;
 }
 
+// Deletes what the agent remembered for the signed-in user (the memory store and its
+// record) through the app's own route.
+async function clearMemory(user) {
+  const gone = await api(user.page, '/api/memory', { method: 'DELETE' });
+  expect(gone.status === 204, `deleting the memory answered ${gone.status}`);
+  const left = (await api(user.page, '/api/memory')).body?.memories?.length ?? -1;
+  expect(left === 0, `${left} memory(ies) left after deleting`);
+  user.stored = false;
+}
+
 // ---------------------------------------------------------------- the tools the page answers
 const eventsOf = async (page, id) => (await api(page, `/api/sessions/${id}/events`)).body?.events ?? [];
 const WRITING = ['bash', 'write', 'edit'];
@@ -273,11 +288,16 @@ async function switchTo(page, wanted) {
 }
 // Opens a Sonnet 5.5 session in the mode the app is in, the way a person does.
 async function newSession(page, user) {
-  // a dialog that a failed check left open has taken the place of the prompt
-  if ((await page.locator('.ask').count()) > 0) await page.keyboard.press('Escape');
+  // a dialog that a failed check left open has taken the place of the prompt (the editor of
+  // the memory dialog needs one Esc for the list and one more to close)
+  for (let presses = 0; presses < 3 && (await page.locator('.ask').count()) > 0; presses += 1) {
+    await page.keyboard.press('Escape');
+    await sleep(400);
+  }
   await page.locator('.prompt-box textarea').waitFor({ timeout: 60_000 });
   user.sessions += 1;
   user.clean = false;
+  user.stored = true;
   const before = sessionOf(page);
   await send(page, '/model sonnet');
   await page.waitForFunction((old) => location.hash.startsWith('#/s/') && location.hash.slice(4) !== old, before, { timeout: 60_000 });
@@ -343,6 +363,7 @@ try {
     await page.waitForFunction(() => /(Opus|Sonnet|Haiku) \d/.test(document.querySelector('.prompt-foot')?.textContent ?? ''), null, { timeout: 30_000 });
     first.sessions += 1; // counted before the request, so a session made by a failed step is still deleted
     first.clean = false;
+    first.stored = true;
     await send(page, '/model haiku');
     await page.waitForFunction(() => location.hash.startsWith('#/s/'), null, { timeout: 60_000 });
     firstSession = sessionOf(page);
@@ -536,8 +557,65 @@ try {
     return `0 writing calls before the approval, ${late} after, plan-check.txt is in the files, ${seconds} s with the approval`;
   });
 
-  // another user cannot see the first user's session
-  await check("another user gets 404 for the first user's session", async () => {
+  // Memory across sessions: one session saves a fact, a new session knows it, and the user
+  // sees it in the /memory dialog. The alias is random, so the answer cannot be a guess.
+  let firstMemory = '';
+  await check('memory: what one session saved a new session recalls, and /memory lists it', async () => {
+    const alias = `sora-${randomBytes(4).toString('hex')}`;
+    const stored = async () => {
+      const listed = (await api(page, '/api/memory')).body?.memories ?? [];
+      const texts = await Promise.all(listed.map(async (memory) => ({ id: memory.id, text: (await api(page, `/api/memory/${memory.id}`)).body?.content ?? '' })));
+      return { count: listed.length, holding: texts.find((memory) => memory.text.includes(alias)) };
+    };
+    const saving = await newSession(page, first);
+    let started = Date.now();
+    await send(page, `제 프로젝트의 별칭은 ${alias}입니다. 다음 세션에서도 알 수 있도록 기억해 주세요.`);
+    const saved = await ended(page, saving, 240_000);
+    const writes = saved.filter((event) => event.type === 'agent.tool_use' && ['memory_write', 'memory_append', 'memory_str_replace'].includes(event.name));
+    expect(writes.length >= 1, 'the agent called no memory tool that writes');
+    expect(writes.every((event) => event.evaluated_permission === 'allow'), 'a memory call was not allowed outright');
+    expect((await page.locator('.row.tool .tool-label').allInnerTexts()).some((label) => label.startsWith('Memory(')), 'no Memory row on the screen');
+    const shown = flat(await page.locator('.transcript').innerText());
+    expect(!/memstore_|memory-text-/.test(shown), 'the conversation shows the id of the store or a marker line');
+    const kept = await stored();
+    expect(kept.holding, `none of the ${kept.count} memory(ies) holds the alias`);
+    firstMemory = kept.holding.id;
+    const saveSeconds = ((Date.now() - started) / 1000).toFixed(1);
+
+    const asking = await newSession(page, first);
+    started = Date.now();
+    await send(page, '제 프로젝트의 별칭이 무엇인지 한 줄로 답해 주세요. 모르면 모른다고 답해 주세요.');
+    await ended(page, asking, 240_000);
+    expect((await agentText(page)).includes(alias), 'the new session does not name the alias');
+    const recallSeconds = ((Date.now() - started) / 1000).toFixed(1);
+
+    // the dialog stands where the prompt stood and lists the memory; Esc gives the prompt back
+    await send(page, '/memory');
+    await page.locator('.ask.memory .memory-list .option').nth(kept.count + 2).waitFor({ timeout: 30_000 }); // the memories, then add, delete all, close
+    const rows = (await page.locator('.ask.memory .memory-list .option').allInnerTexts()).map(flat);
+    expect(rows.slice(0, kept.count).every((row) => /^❯? ?\d+\. \/\S+ /.test(row)), `a row of the list has no path: ${rows.slice(0, kept.count).join(' | ').slice(0, 120)}`);
+    await page.keyboard.press('Escape');
+    await page.locator('.prompt-box textarea').waitFor({ timeout: 15_000 });
+
+    // what the dialog sends when the user adds, edits and deletes a memory, with the role of
+    // the web server: an edit that started from an older text must be refused
+    const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const made = await api(page, '/api/memory', json({ path: '/verify/live-check.md', content: 'made by the live check\n' }));
+    expect(made.status === 201 && made.body?.id && made.body?.sha, `adding a memory answered ${made.status}`);
+    const again = await api(page, '/api/memory', json({ path: '/verify/live-check.md', content: 'a second one\n' }));
+    expect(again.status === 409, `adding a memory at a taken path answered ${again.status}`);
+    const edited = await api(page, `/api/memory/${made.body.id}`, json({ content: 'changed by the live check\n', sha: made.body.sha }));
+    expect(edited.status === 200 && edited.body?.sha && edited.body.sha !== made.body.sha, `editing the memory answered ${edited.status}`);
+    const stale = await api(page, `/api/memory/${made.body.id}`, json({ content: 'from the older text\n', sha: made.body.sha }));
+    expect(stale.status === 409, `an edit that started from the older text answered ${stale.status}`);
+    const removed = await api(page, `/api/memory/${made.body.id}`, { method: 'DELETE' });
+    expect(removed.status === 204, `deleting the memory answered ${removed.status}`);
+    expect((await stored()).count === kept.count, 'the list is not what it was before the added memory');
+    return `${writes.length} writing call(s) in ${saveSeconds} s, the alias named by a new session in ${recallSeconds} s, /memory lists ${kept.count} memory(ies); add 201, taken path 409, edit 200, stale edit 409, delete 204`;
+  });
+
+  // another user cannot see the first user's session or memory
+  await check("another user gets 404 for the first user's session and memory", async () => {
     expect(firstSession, 'the first user has no session to ask for');
     const second = await createUser();
     const other = await signIn(second);
@@ -549,13 +627,28 @@ try {
     const posted = await api(other, `/api/sessions/${firstSession}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hello' }) });
     seen.push(posted.status);
     expect(seen.every((status) => status === 404), `answers were ${seen.join(', ')}`);
-    return 'the session, its events, files, stream and a message all answer 404';
+    // the store is looked up by who asks, never by what the request names
+    expect(firstMemory, 'the first user has no memory to ask for');
+    const own = await api(other, '/api/memory');
+    expect(own.status === 200 && own.body?.memories?.length === 0, `the other user's own list answered ${own.status} with ${own.body?.memories?.length} memory(ies)`);
+    const read = await api(other, `/api/memory/${firstMemory}`);
+    const changed = await api(other, `/api/memory/${firstMemory}`, { method: 'DELETE' });
+    expect(read.status === 404 && changed.status === 404, `reading the memory answered ${read.status}, deleting it ${changed.status}`);
+    expect((await api(page, `/api/memory/${firstMemory}`)).status === 200, 'the memory of the first user is gone');
+    return 'the session, its events, files, stream and a message all answer 404; so do reading and deleting the memory, and the other user\'s own list is empty';
   });
 
   await check('the sessions of the first user are deleted through the app', async () => {
     const count = await deleteSessions(first);
     deleted += count;
     return `${count} session(s) deleted`;
+  });
+
+  await check('the memory of the first user is deleted through the app', async () => {
+    const before = (await api(page, '/api/memory')).body?.memories?.length ?? -1;
+    expect(before >= 1, `${before} memory(ies) before deleting`);
+    await clearMemory(first);
+    return `${before} memory(ies) deleted with the store`;
   });
 
   await check('after signing out /api/me answers 401', async () => {
@@ -569,16 +662,22 @@ try {
 } catch (error) {
   fail(flat(error.message).slice(0, 300));
 } finally {
-  // Whatever happened: no session and no user of this run stays behind.
+  // Whatever happened: no session, no memory store and no user of this run stays behind.
   for (const user of users) {
     try {
-      if (!user.clean) {
+      if (!user.clean || user.stored) {
         const me = user.page ? await api(user.page, '/api/me').catch(() => ({ status: 0 })) : { status: 0 };
         if (me.status !== 200) await signIn(user);
-        deleted += await deleteSessions(user);
       }
+      if (!user.clean) deleted += await deleteSessions(user);
     } catch (error) {
       fail(`sessions of ${user.name} could not be deleted: ${flat(error.message).slice(0, 200)}`);
+    }
+    try {
+      // after the sessions it was attached to
+      if (user.stored) await clearMemory(user);
+    } catch (error) {
+      fail(`the memory of ${user.name} could not be deleted: ${flat(error.message).slice(0, 200)}`);
     }
     try {
       await aws(['cognito-idp', 'admin-delete-user', '--user-pool-id', pool, '--username', user.name]);

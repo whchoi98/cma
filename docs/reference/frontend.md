@@ -22,6 +22,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 | Conversation state | `web/ui/state.js` | The pure function `reduce`, from CMA events to what the screen shows. |
 | Slash commands | `web/ui/commands.js` | The local commands of the prompt and `skillMessage`, the message that starts a Skill. |
 | Custom tool answers | `web/ui/custom.js` | What the screen sends for a call of `TodoWrite`, `AskUserQuestion` or `ExitPlanMode`, what it reads back from a result to show the answers and the outcome of a plan, and the text of the go-ahead message that is not shown as a line of the user. |
+| Memory dialog state | `web/ui/memory.js` | The state of the `/memory` dialog as a reducer (`reduceMemory`), the checks of a path and a size before a request is sent, and the rows of the list. |
 | Attachments | `web/ui/attach.js` | Splits dropped or pasted files into images and other files, shrinks an image until it fits in a message, and cleans the name of a file to upload. |
 | Export | `web/ui/export.js` | Writes the conversation as Markdown for `/export`. |
 | Settings | `web/ui/settings.js` | Five values under one storage key, `cmad.settings`: language, theme, notifications and the open state of the two side areas. |
@@ -40,6 +41,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 - Rules that can be written as functions live outside the components (`web/ui/keys.js`, `web/ui/permission.js`, `web/ui/progress.js`, `web/ui/format.js`) and are tested with `node --test`. The browser test in `web/tests/browser.test.js` runs only when `CMA_UI_PLAYWRIGHT` names the folder of a Playwright package and is skipped otherwise.
 - The screen answers the calls of the custom tools. A task list is answered without a question, a question or a plan through a dialog, and each answer goes out once the session waits for it, the way a permission answer does. A line typed in bash mode (`!`) is allowed without a second question only when the first `bash` call after it carries exactly the typed command (`typedBashCall` in `web/ui/permission.js`).
 - An image is sent inside the message and is never stored; any other file is uploaded to the session folder and its path is put in the prompt. The list after `@` holds the files of the session.
+- `/memory` talks to the server, not to the session. Its dialog keeps its state in a reducer outside the component, sends one request at a time, checks a path with the rules of the service before it asks the server, and sends an edit with the hash of the text it opened. On `conflict` it keeps what the user typed, says that the memory changed and offers to read it again, also while the user goes on typing. An answer that arrives late does not replace what the user has started since: nothing is offered before the first read of the list has answered, nothing else starts while a request runs, and a memory that was read again is dropped when its editor is no longer open. On `not_found` the list is read again with the refusal, so a memory that was deleted elsewhere leaves the list. The command is left out of the menu when `GET /api/config` says `memory: false`, and a session that started without memory is announced once.
 
 ### 4. Code Pointers
 - `web/ui/state.js` -- `initialState` and `reduce`
@@ -47,13 +49,14 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 - `web/ui/api.js` -- every call the screen makes to the server
 - `web/ui/commands.js` -- the list of commands and how a typed line is parsed
 - `web/ui/custom.js` -- `answerBody`, `planBody`, `autoAnswers` and `waitsForUser`
+- `web/ui/memory.js` -- `reduceMemory`, `pathProblem`, `contentProblem` and `memoryOptions`
 - `web/ui/sw-logic.js` -- `shouldHandle`: what the worker caches and what it leaves to the browser
 - `web/build-ui.mjs` -- the build steps and the placeholders of the page
 - `web/tests/state.test.js` -- the tests of the reducer
 
 ### 5. Cross-references
 - Related modules: [UI](ui.md) for how the screen looks, [API](api.md) for the server the screen calls, [Security](security.md) for the content security policy the screen runs under
-- Related ADRs: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md` (the go-ahead message after an approved plan, which the screen leaves out of the transcript and of the prompt history). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md` (the go-ahead message after an approved plan, which the screen leaves out of the transcript and of the prompt history), `docs/decisions/ADR-002-cma-memory-store-per-user.md` (memory across sessions, which `/memory` shows and changes). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -75,6 +78,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 | 대화 상태 | `web/ui/state.js` | CMA 이벤트에서 화면에 보일 상태를 만드는 순수 함수 `reduce`입니다. |
 | 슬래시 명령 | `web/ui/commands.js` | 입력 상자의 로컬 명령과 Skill을 시작하는 메시지를 만드는 `skillMessage`가 있습니다. |
 | Custom tool 답 | `web/ui/custom.js` | `TodoWrite`, `AskUserQuestion`, `ExitPlanMode` 호출에 화면이 보내는 답을 만들고, 결과에서 사용자의 답과 계획의 처리 결과를 읽어 표시합니다. 사용자의 줄로 표시하지 않는 진행 지시 메시지의 문구도 여기에 있습니다. |
+| memory 대화상자의 상태 | `web/ui/memory.js` | `/memory` 대화상자의 상태를 reducer(`reduceMemory`)로 두고 요청을 보내기 전에 경로와 크기를 검사하며 목록의 줄을 만듭니다. |
 | 첨부 | `web/ui/attach.js` | 놓거나 붙여 넣은 파일을 이미지와 그 밖의 파일로 나누고, 이미지를 메시지에 들어갈 크기로 줄이고, 업로드할 파일의 이름을 정리합니다. |
 | 내보내기 | `web/ui/export.js` | `/export`가 저장하는 Markdown 대화 기록을 만듭니다. |
 | 설정 | `web/ui/settings.js` | 저장 키 하나(`cmad.settings`)에 값 다섯 개를 둡니다. 언어, 테마, 알림, 양쪽 영역의 열림 상태입니다. |
@@ -93,6 +97,7 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 - 함수로 쓸 수 있는 규칙은 컴포넌트 밖의 모듈(`web/ui/keys.js`, `web/ui/permission.js`, `web/ui/progress.js`, `web/ui/format.js`)에 두고 `node --test`로 테스트합니다. `web/tests/browser.test.js`의 브라우저 테스트는 `CMA_UI_PLAYWRIGHT`가 Playwright 패키지의 폴더를 가리킬 때만 실행되고 그렇지 않으면 건너뜁니다.
 - Custom tool 호출에는 화면이 답합니다. 할 일 목록에는 묻지 않고 답하고 질문과 계획에는 대화상자로 답을 받습니다. 답은 권한 확인의 답과 같이 세션이 기다리는 상태가 된 뒤에 보냅니다. bash 모드(`!`)로 입력한 줄은 그 뒤 첫 `bash` 호출의 명령이 입력한 명령과 같을 때만 다시 묻지 않고 허용합니다(`web/ui/permission.js`의 `typedBashCall`).
 - 이미지는 메시지 안에 넣어 보내고 저장하지 않습니다. 그 밖의 파일은 세션 폴더에 업로드하고 그 경로를 프롬프트에 적습니다. `@` 뒤의 목록에는 세션의 파일이 나옵니다.
+- `/memory`는 세션이 아니라 서버와 통신합니다. 대화상자는 상태를 컴포넌트 밖의 reducer에 두고 요청을 한 번에 하나만 보냅니다. 경로는 서버에 묻기 전에 서비스의 규칙으로 검사하고 수정은 열었을 때의 글의 해시와 함께 보냅니다. `conflict`를 받으면 입력한 글을 그대로 두고 memory가 바뀌었다고 알린 뒤 다시 읽기를 제공하며 사용자가 계속 입력해도 이 안내를 유지합니다. 늦게 도착한 응답이 그 사이에 사용자가 시작한 작업을 대체하지 않게 합니다. 목록의 첫 조회가 끝나기 전에는 닫기만 제공하고 요청이 진행 중일 때는 다른 작업을 시작하지 않으며 다시 읽은 memory는 그 편집 화면을 이미 떠났으면 버립니다. `not_found`를 받으면 그 안내와 함께 목록을 다시 읽어 다른 곳에서 삭제된 memory를 목록에서 뺍니다. `GET /api/config`의 `memory`가 `false`면 이 명령을 메뉴에서 빼고 memory 없이 시작한 세션은 한 번 알립니다.
 
 ### 4. 코드 포인터
 - `web/ui/state.js` -- `initialState`와 `reduce`
@@ -100,11 +105,12 @@ The screen is a single-page React app that esbuild bundles into `web/dist/` and 
 - `web/ui/api.js` -- 화면이 서버에 보내는 모든 호출
 - `web/ui/commands.js` -- 명령 목록과 입력한 줄을 해석하는 방법
 - `web/ui/custom.js` -- `answerBody`, `planBody`, `autoAnswers`, `waitsForUser`
+- `web/ui/memory.js` -- `reduceMemory`, `pathProblem`, `contentProblem`, `memoryOptions`
 - `web/ui/sw-logic.js` -- service worker가 캐시하는 것과 브라우저에 맡기는 것을 정하는 `shouldHandle`
 - `web/build-ui.mjs` -- 빌드 순서와 페이지의 자리 표시자
 - `web/tests/state.test.js` -- reducer의 테스트
 
 ### 5. 상호 참조
 - 관련 모듈: 화면의 모양은 [UI](ui.md), 화면이 호출하는 서버는 [API](api.md), 화면에 적용되는 Content Security Policy는 [보안](security.md)에 있습니다.
-- 관련 ADR: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`(계획 승인 뒤의 진행 지시 메시지. 화면은 대화 기록과 프롬프트의 입력 기록에서 뺍니다). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: `docs/decisions/ADR-001-plan-approval-go-ahead-message.md`(계획 승인 뒤의 진행 지시 메시지. 화면은 대화 기록과 프롬프트의 입력 기록에서 뺍니다), `docs/decisions/ADR-002-cma-memory-store-per-user.md`(세션 사이의 기억. `/memory`가 보여 주고 바꿉니다). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

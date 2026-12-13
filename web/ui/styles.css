@@ -298,7 +298,8 @@ button {
   color: var(--err);
   font-weight: 700;
 }
-.text-button:disabled {
+.text-button:disabled,
+.text-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -950,6 +951,56 @@ button {
 }
 .ask-action {
   display: block;
+}
+
+/* ---------- /memory ---------- */
+
+/* Not a question of the agent: the frame is the neutral one of the prompt. */
+.ask.memory {
+  border-color: var(--rule);
+}
+/* a long list scrolls inside the dialog, which stays at the bottom edge */
+.memory-list {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.memory-path {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 1ch;
+}
+.memory-path > span {
+  color: var(--dim);
+}
+.memory-path input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.memory-path input::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+/* the text of a memory is a document of its own, like a plan; it grows with its text */
+.grow.memory-text {
+  max-height: 45vh;
+  margin: 0.35em 0;
+  padding: 0.35em 1.5ch;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.grow.memory-text:focus-within {
+  border-color: var(--dim);
+}
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2ch;
 }
 
 /* ---------- the prompt ---------- */

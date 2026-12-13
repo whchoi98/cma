@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the commands `/cost`, `/context`, `/export`, `/copy`, `/rename`, `/theme`, `/config`, `/permissions`, `/todos`, and `/plan`
 - Add a diff view for file edits and a content view for file writes, in the permission dialog and in the transcript
 - Add an API reference, an onboarding guide, reference documents for each implementation layer, and a detailed architecture figure in the README
+- Add memory across sessions: one memory store of Claude Managed Agents per user, attached to every session of that user, so that a new session reads what an earlier one saved; the calls of the memory tools are rows in the transcript
+- Add the command `/memory`, which lists what the agent remembers about the user and edits, adds, deletes or clears it
+- Add `scripts/cleanup.sh memory`, which deletes the memory stores this app made
 
 ### Changed
 - Keep a stopping Pod serving for 20 seconds while the ALB takes it out of rotation
@@ -43,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Limit the tool runner's session connection to its own session
 - Limit the web server's write access in the data bucket to the upload folder of each session
 - Block commits that hold an environment identifier with `scripts/check-identifiers.sh` in the pre-commit hook
+- Keep the ID of a user's memory store on the server: no route takes it from a request, the screen does not show it, and the identifier check blocks commits that hold one
 
 ---
 
@@ -72,6 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 명령 `/cost`, `/context`, `/export`, `/copy`, `/rename`, `/theme`, `/config`, `/permissions`, `/todos`, `/plan` 추가
 - 권한 확인 상자와 대화 기록에 파일 edit의 diff 표시와 write의 내용 표시 추가
 - API 참조, 온보딩 안내, 구현 계층별 참조 문서, README의 상세 아키텍처 그림 추가
+- 세션 사이의 기억 추가: 사용자마다 Claude Managed Agents의 memory store 하나를 그 사용자의 모든 세션에 연결해 새 세션이 이전 세션에서 저장한 내용을 읽음. memory 도구 호출은 대화 기록의 줄로 표시
+- 에이전트가 사용자에 관해 기억하는 내용을 보고 수정, 추가, 삭제, 전체 삭제하는 명령 `/memory` 추가
+- 이 앱이 만든 memory store를 삭제하는 `scripts/cleanup.sh memory` 추가
 
 ### Changed
 - 종료되는 Pod가 ALB에서 빠지는 20초 동안 요청을 계속 처리하도록 변경
@@ -84,3 +91,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - tool runner의 세션 연결 권한을 자기 세션으로 제한
 - 데이터 버킷에서 웹 서버의 쓰기 권한을 세션별 업로드 폴더로 제한
 - pre-commit hook의 `scripts/check-identifiers.sh`로 환경 식별자가 든 커밋 차단
+- 사용자의 memory store ID를 서버에만 유지: 어떤 경로도 요청에서 받지 않고 화면에 표시하지 않으며 식별자 점검이 이 값이 든 커밋을 차단

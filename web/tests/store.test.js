@@ -23,11 +23,20 @@ function fakeDdb({ pageSize = 2 } = {}) {
       const attr = (token) => names[token] ?? token;
       switch (name) {
         case 'PutItemCommand':
+          if (input.ConditionExpression !== undefined) {
+            assert.equal(input.ConditionExpression, 'attribute_not_exists(sk)');
+            if (items.has(key(input.Item))) throw conditional();
+          }
           items.set(key(input.Item), structuredClone(input.Item));
           return {};
         case 'GetItemCommand':
           return { Item: structuredClone(items.get(key(input.Key))) };
         case 'DeleteItemCommand':
+          if (input.ConditionExpression !== undefined) {
+            assert.equal(input.ConditionExpression, '#id = :id');
+            assert.equal(attr('#id'), 'id');
+            if (items.get(key(input.Key))?.id?.S !== values[':id'].S) throw conditional();
+          }
           items.delete(key(input.Key));
           return {};
         case 'QueryCommand': {
@@ -163,6 +172,68 @@ for (const [label, make] of Object.entries(implementations)) {
     await assert.rejects(() => store.putSession('alice', { ...session('', 'x') }), /id/);
   });
 }
+
+for (const [label, make] of Object.entries(implementations)) {
+  test(`${label}: a user has no memory store until one is claimed`, async () => {
+    const { store } = make();
+    assert.equal(await store.getMemoryStore('alice'), null);
+  });
+
+  test(`${label}: the first claim of a user is kept and a later claim gets that id back`, async () => {
+    const { store } = make();
+    assert.equal(await store.claimMemoryStore('alice', 'memstore_a'), 'memstore_a');
+    assert.equal(await store.claimMemoryStore('alice', 'memstore_b'), 'memstore_a');
+    assert.equal(await store.getMemoryStore('alice'), 'memstore_a');
+    assert.equal(await store.getMemoryStore('bob'), null);
+    assert.equal(await store.claimMemoryStore('bob', 'memstore_b'), 'memstore_b');
+  });
+
+  test(`${label}: dropping a memory store forgets it only while it is the one on record`, async () => {
+    const { store } = make();
+    await store.claimMemoryStore('alice', 'memstore_a');
+    await store.dropMemoryStore('alice', 'memstore_old');
+    assert.equal(await store.getMemoryStore('alice'), 'memstore_a');
+    await store.dropMemoryStore('alice', 'memstore_a');
+    assert.equal(await store.getMemoryStore('alice'), null);
+    await store.dropMemoryStore('alice', 'memstore_a'); // nothing left to drop
+    assert.equal(await store.claimMemoryStore('alice', 'memstore_c'), 'memstore_c');
+  });
+
+  test(`${label}: the memory store of a user is not one of the user's sessions`, async () => {
+    const { store } = make();
+    await store.claimMemoryStore('alice', 'memstore_a');
+    await store.putSession('alice', session('sesn_1', '2026-12-10T01:00:00.000Z'));
+    assert.deepEqual((await store.listSessions('alice')).map((record) => record.id), ['sesn_1']);
+    assert.equal(await store.getSession('alice', 'memstore'), null);
+  });
+
+  test(`${label}: the memory store calls need a user and an id`, async () => {
+    const { store } = make();
+    await assert.rejects(() => store.getMemoryStore(''), /user/);
+    await assert.rejects(() => store.claimMemoryStore('alice', ''), /id/);
+    await assert.rejects(() => store.dropMemoryStore('alice'), /id/);
+  });
+}
+
+test('DynamoDB store keeps the memory store of a user under the key memstore, written only when absent', async () => {
+  const { store, ddb } = implementations.dynamodb();
+  await store.claimMemoryStore('alice', 'memstore_a');
+  const put = ddb.sent.find((entry) => entry.name === 'PutItemCommand');
+  assert.deepEqual(put.input.Item.user, { S: 'alice' });
+  assert.deepEqual(put.input.Item.sk, { S: 'memstore' });
+  assert.deepEqual(put.input.Item.id, { S: 'memstore_a' });
+  assert.equal(put.input.ConditionExpression, 'attribute_not_exists(sk)');
+  ddb.sent.length = 0;
+  await store.getMemoryStore('alice');
+  assert.equal(ddb.sent[0].input.ConsistentRead, true);
+});
+
+test('DynamoDB store passes on a failure to claim a memory store that is not the condition', async () => {
+  const boom = Object.assign(new Error('throttled'), { name: 'ProvisionedThroughputExceededException' });
+  const store = createStore({ ddb: { send: async () => { throw boom; } }, table: 't' });
+  await assert.rejects(() => store.claimMemoryStore('alice', 'memstore_a'), boom);
+  await assert.rejects(() => store.dropMemoryStore('alice', 'memstore_a'), boom);
+});
 
 test('DynamoDB store sends the conditional update expression', async () => {
   const { store, ddb } = implementations.dynamodb();

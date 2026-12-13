@@ -64,6 +64,16 @@ export const listFiles = (id) => request('GET', session(id, '/files'));
 // encoded once, which is what the server decodes.
 export const fileUrl = (id, name) => session(id, `/files/${String(name).split('/').map(encodeURIComponent).join('/')}`);
 export const listSkills = () => request('GET', '/api/skills');
+// What the agent remembers for this user across sessions (web/memory.js). The store is the
+// server's business: these calls name a memory by its id and nothing else.
+const memory = (id) => (id === undefined ? '/api/memory' : `/api/memory/${encodeURIComponent(id)}`);
+export const listMemories = () => request('GET', memory());
+export const getMemory = (id) => request('GET', memory(id));
+export const createMemory = ({ path, content }) => request('POST', memory(), { path, content });
+// `sha` is the hash of the text this edit started from; 409 `conflict` when it has changed since.
+export const updateMemory = (id, { content, sha }) => request('POST', memory(id), { content, sha });
+export const deleteMemory = (id) => request('DELETE', memory(id));
+export const clearMemory = () => request('DELETE', memory());
 export const logout = () => request('POST', '/auth/logout', {});
 
 const streamUrl = (id) => session(id, '/stream');

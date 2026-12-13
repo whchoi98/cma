@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deletes what CMA Desk created, in the reverse order of the deployment.
 #
-#   scripts/cleanup.sh <sessions|agent|edge|web|runner-images|core|web-search|all> [--yes]
+#   scripts/cleanup.sh <sessions|memory|agent|edge|web|runner-images|core|web-search|all> [--yes]
 #
 # Without --yes it only counts what it would delete and changes nothing. With --yes it
 # deletes. It handles only resources whose name starts with cma-desk or that carry the tag
@@ -11,13 +11,15 @@
 # deletes can be brought back.
 #
 #   sessions       the CMA sessions the session table records, and their records
+#   memory         the CMA memory stores of the app (what the agent remembers for each user),
+#                  and their records in the session table
 #   agent          archives the CMA agent (an agent cannot be deleted) and deletes its SSM parameter
 #   edge           the CloudFront distribution and the VPC origin (stack cma-desk-edge)
 #   web            the Ingress with its internal ALB, then the namespace cma-desk
 #   runner-images  tool runner images the runtime does not use (not part of `all`)
 #   core           empties the bucket and the two image repositories, then stack cma-desk-core
 #   web-search     the Tokyo stack cma-desk-web-search
-#   all            sessions, agent, edge, web, core, web-search, in that order
+#   all            sessions, memory, agent, edge, web, core, web-search, in that order
 set -u
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/deploy.sh"
@@ -165,6 +167,79 @@ cleanup_sessions() {
   if [ -z "$table" ]; then echo "sessions: no session table (cma-desk-core is not deployed)"; return 0; fi
   our_name "$table" || { refuse "the session table's name does not start with cma-desk"; return 1; }
   CMA_TABLE=$table node_task "$SESSIONS_JS"
+}
+
+# ---------------------------------------------------------------- memory
+# A memory store is a CMA resource outside every stack: the session table holds the only
+# pointer from a user to their store. The stores of the app are named cma-desk-memory and
+# carry the metadata app=cma-desk (web/cma.js); a store that is not marked so is never deleted.
+# A store marked so is deleted with or without a record (a record can be lost), which takes
+# one deployment of the app in this account and region for granted.
+MEMORY_JS='
+import { createRequire } from "node:module";
+import { join } from "node:path";
+const require = createRequire(join(process.env.CMA_ROOT, "web", "package.json"));
+const { AnthropicBedrock } = require("@anthropic-ai/bedrock-sdk");
+const { DynamoDBClient, ScanCommand, DeleteItemCommand } = require("@aws-sdk/client-dynamodb");
+const region = process.env.AWS_REGION;
+const table = process.env.CMA_MEMORY_TABLE;
+const ddb = new DynamoDBClient({ region });
+const stores = new AnthropicBedrock({ awsRegion: region }).beta.memoryStores;
+const ours = (store) => store?.name === "cma-desk-memory" && store?.metadata?.app === "cma-desk";
+const records = [];
+let start;
+do {
+  const page = await ddb.send(new ScanCommand({
+    TableName: table,
+    FilterExpression: "sk = :k",
+    ExpressionAttributeValues: { ":k": { S: "memstore" } },
+    ExpressionAttributeNames: { "#u": "user" },
+    ProjectionExpression: "#u, sk, id",
+    ExclusiveStartKey: start,
+  }));
+  records.push(...(page.Items ?? []));
+  start = page.LastEvaluatedKey;
+} while (start);
+// every store of the app that CMA has, recorded or not: one whose record was lost is found here
+const found = new Set();
+for await (const store of stores.list({ limit: 100 })) if (ours(store)) found.add(store.id);
+// a recorded store is one of the app, or gone
+for (const item of records) {
+  const id = item.id?.S;
+  if (!id || found.has(id)) continue;
+  let store = null;
+  try {
+    store = await stores.retrieve(id);
+  } catch (error) {
+    if (error?.status !== 404) throw error;
+  }
+  if (store && !ours(store)) {
+    console.error(`refused: a memory store the session table records is named "${store.name}", not cma-desk-memory`);
+    process.exit(1);
+  }
+  if (store) found.add(id);
+}
+if (process.env.CMA_YES !== "1") {
+  console.log(`would delete: ${found.size} CMA memory store(s) of cma-desk and ${records.length} record(s) of them`);
+  process.exit(0);
+}
+for (const id of found) {
+  try {
+    await stores.delete(id);
+  } catch (error) {
+    if (error?.status !== 404) throw error; // a store CMA no longer has counts as deleted
+  }
+}
+for (const item of records) await ddb.send(new DeleteItemCommand({ TableName: table, Key: { user: item.user, sk: item.sk } }));
+console.log(`deleted: ${found.size} CMA memory store(s) and ${records.length} record(s) of them`);
+'
+
+cleanup_memory() {
+  local table
+  table=$(stack_output "$CORE_STACK" TableName)
+  if [ -z "$table" ]; then echo "memory: no session table (cma-desk-core is not deployed)"; return 0; fi
+  our_name "$table" || { refuse "the session table's name does not start with cma-desk"; return 1; }
+  CMA_MEMORY_TABLE=$table node_task "$MEMORY_JS"
 }
 
 # ---------------------------------------------------------------- agent
@@ -329,6 +404,12 @@ cleanup_core() {
     | awk '{ sum += $1; seen = 1 } END { if (seen) print sum }')
   if ! [[ "$records" =~ ^[0-9]+$ ]]; then refuse "the session records could not be counted, so they may still be there"; return 1; fi
   if [ "$records" != 0 ]; then refuse "the session table still records ${records} session(s): run 'cleanup.sh sessions --yes' first"; return 1; fi
+  # the table holds the only pointer to each user's memory store: with the table gone the stores stay in CMA
+  records=$(awsr dynamodb scan --table-name "$(stack_output "$CORE_STACK" TableName)" --select COUNT \
+    --filter-expression "sk = :k" --expression-attribute-values '{":k":{"S":"memstore"}}' --query Count --output text 2>/dev/null \
+    | awk '{ sum += $1; seen = 1 } END { if (seen) print sum }')
+  if ! [[ "$records" =~ ^[0-9]+$ ]]; then refuse "the memory store records could not be counted, so they may still be there"; return 1; fi
+  if [ "$records" != 0 ]; then refuse "the session table still records ${records} memory store(s): run 'cleanup.sh memory --yes' first"; return 1; fi
 
   if [ -n "$bucket" ]; then
     awsr s3 rm "s3://$bucket" --recursive --only-show-errors || return 1
@@ -356,11 +437,11 @@ main() {
 
   local steps
   case "$target" in
-    sessions|agent|edge|web|core) steps=$target ;;
+    sessions|memory|agent|edge|web|core) steps=$target ;;
     runner-images) steps=runner_images ;;
     web-search) steps=web_search ;;
-    all) steps="sessions agent edge web core web_search" ;;
-    *) echo "usage: $0 <sessions|agent|edge|web|runner-images|core|web-search|all> [--yes]" >&2; exit 2 ;;
+    all) steps="sessions memory agent edge web core web_search" ;;
+    *) echo "usage: $0 <sessions|memory|agent|edge|web|runner-images|core|web-search|all> [--yes]" >&2; exit 2 ;;
   esac
 
   local step

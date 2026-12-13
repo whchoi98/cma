@@ -27,6 +27,18 @@ function cut(text, max) {
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
 const isMcp = (event) => event?.type === 'agent.mcp_tool_use';
 
+// The tools of the memory toolset are named memory_<what they do>. Every call names the
+// store first; the screen says what is done and to which path, and leaves the store out.
+const MEMORY_PREFIX = 'memory_';
+const MEMORY_VERBS = { memory_str_replace: 'update' };
+const isMemory = (name) => typeof name === 'string' && name.startsWith(MEMORY_PREFIX);
+
+function memoryLabel(name, input) {
+  const verb = Object.hasOwn(MEMORY_VERBS, name) ? MEMORY_VERBS[name] : name.slice(MEMORY_PREFIX.length);
+  const about = typeof input.path === 'string' ? input.path : typeof input.query === 'string' ? JSON.stringify(input.query) : '';
+  return `Memory(${cut(oneLine(about ? `${verb} ${about}` : verb), MAX_ARGS)})`;
+}
+
 // What a permission answer covers: `bash`, `write`, `edit`, another built-in tool's name, or
 // `mcp:<server>` for every tool of one MCP server.
 export function toolKey(event) {
@@ -35,7 +47,8 @@ export function toolKey(event) {
 }
 
 // `Bash(python3 chart.py)` for a built-in tool, `seoul - get_crowd (MCP)(place: "성수카페거리")`
-// for an MCP tool. The argument part is one line of at most 120 characters.
+// for an MCP tool, `Memory(read /user/preferences.md)` for a memory tool. The argument part
+// is one line of at most 120 characters.
 export function formatToolLabel(event) {
   const input = event?.input && typeof event.input === 'object' ? event.input : {};
   if (isMcp(event)) {
@@ -46,6 +59,7 @@ export function formatToolLabel(event) {
     return args ? `${head}(${cut(oneLine(args), MAX_ARGS)})` : head;
   }
   const name = toolKey(event);
+  if (isMemory(name)) return memoryLabel(name, input);
   const known = Object.hasOwn(BUILTIN, name) ? BUILTIN[name] : null;
   const title = known ? known[0] : `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
   let arg = known && typeof input[known[1]] === 'string' ? input[known[1]] : Object.values(input).find((value) => typeof value === 'string');
@@ -147,6 +161,70 @@ export function fileSummary(row) {
   }
   if (row.key === 'read') return { key: 'tool.readLines', vars: { n: lineCount(row.result.text) } };
   return null;
+}
+
+// A result of a memory tool is written for the model (docs/verification/memory-store.md):
+// the stored text stands between two marker lines that carry one random value, and a
+// sentence that quotes the marker as `<memory-text-…>` tells the model how to read them.
+const MEMORY_OPEN = /^<memory-text-[0-9a-f]+>$/;
+const MEMORY_NOTE = '<memory-text-…>';
+const STORE_ID = /memstore_[A-Za-z0-9_-]+/g;
+
+// What the tool said, without that sentence and without the id of the store, and the
+// stored text as it is (null when the result has no marker lines). The closing line is
+// the last one with the value of the opening line: stored text cannot know the value.
+function memoryParts(text) {
+  const lines = (typeof text === 'string' ? text : '').split(/\r?\n/);
+  const open = lines.findIndex((line) => MEMORY_OPEN.test(line));
+  const close = open < 0 ? -1 : lines.lastIndexOf(`</${lines[open].slice(1)}`);
+  const said = (part) => part.filter((line) => !line.includes(MEMORY_NOTE)).map((line) => line.replace(STORE_ID, 'the store'));
+  if (close <= open) return { said: said(lines), stored: null };
+  return { said: said(lines.slice(0, open)), stored: lines.slice(open + 1, close) };
+}
+
+function joined(lines) {
+  let stop = lines.length;
+  while (stop > 0 && lines[stop - 1] === '') stop -= 1;
+  return lines.slice(0, stop).join('\n');
+}
+
+// What to print under a finished call of a memory tool, or null for another row. `key` and
+// `vars` are the line that says what happened; `text` is printed under it (`fold`: only
+// once expanded), `lines` are the lines of a change. A view with `text` alone is what the
+// service said: a failed call, or a result of a shape this screen does not know.
+// What was written comes from the call's input, as for the file tools.
+export function memoryView(row) {
+  if (!isMemory(row?.key) || !row.result) return null;
+  const input = row.input ?? {};
+  const path = typeof input.path === 'string' ? input.path : '';
+  const { said, stored } = memoryParts(row.result.text);
+  const plain = { text: joined([...said, ...(stored ?? [])]) };
+  if (row.result.isError) return plain;
+  if (row.key === 'memory_write' || row.key === 'memory_append') {
+    const text = typeof input.content === 'string' ? input.content : '';
+    return { key: row.key === 'memory_write' ? 'tool.memoryWrote' : 'tool.memoryAppended', vars: { n: lineCount(text), path }, text };
+  }
+  if (row.key === 'memory_str_replace') {
+    const { lines, added, removed } = editDiff(input.old_str, input.new_str);
+    return { key: 'tool.memoryUpdated', vars: { path, added, removed }, lines };
+  }
+  if (row.key === 'memory_delete') return { key: 'tool.memoryDeleted', vars: { path } };
+  if (!stored) return plain;
+  if (row.key === 'memory_read') {
+    const text = stored.join('\n');
+    return { key: 'tool.readLines', vars: { n: lineCount(text) }, text, fold: true };
+  }
+  if (row.key === 'memory_list') {
+    // called without `store` the tool lists the stores attached to the session, by id
+    if (typeof input.store !== 'string') return { text: joined(stored.map((line) => line.replace(STORE_ID, 'the store'))) };
+    return { key: 'tool.memoryCount', vars: { n: stored.filter((line) => /^- \d+ bytes, /.test(line)).length }, text: joined(stored) };
+  }
+  if (row.key === 'memory_search') {
+    // a match is headed `<store> <path> (<size>)`; its lines follow indented
+    const heads = stored.filter((line) => /^memstore_\S+ \//.test(line)).length;
+    return { key: 'tool.memoryMatches', vars: { n: heads }, text: joined(stored.map((line) => line.replace(/^memstore_\S+ (?=\/)/, ''))) };
+  }
+  return plain;
 }
 
 // A block the server added after the user's text (web/tools.js): plan mode, bash mode.

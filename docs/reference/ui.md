@@ -25,10 +25,11 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 | Progress line | `web/ui/StatusLine.jsx` | The line above the prompt while the agent works, with the task list under it. |
 | Question dialog | `web/ui/QuestionDialog.jsx` | The questions of `AskUserQuestion`, one at a time: one choice or several, a typed answer, and a way to skip. |
 | Plan dialog | `web/ui/PlanDialog.jsx` | The plan of `ExitPlanMode` with the modes to carry it out in, and a line for what should change. |
+| Memory dialog | `web/ui/MemoryDialog.jsx` | The `/memory` dialog in the place of the prompt: the list of memories, the editor of one memory, a new memory, and the questions before a delete. |
 | Lists | `web/ui/Lists.jsx` | The task list (`[x]`, `[ ]`) and the lines of an edit (`-`, `+`), shared by the conversation and the dialogs. |
 | Text line | `web/ui/TextLine.jsx` | One line of typed text inside a dialog: a reason, an answer, what to change in a plan. |
 | Markdown | `web/ui/Markdown.jsx` | The agent's text through react-markdown and remark-gfm. Raw HTML never becomes an element, and links are limited to http and https. |
-| Tool text | `web/ui/format.js` | How tool calls and their results are written on the screen, always as text. |
+| Tool text | `web/ui/format.js` | How tool calls and their results are written on the screen, always as text. `memoryView` turns the result of a memory tool into what the row shows. |
 | Fonts | `web/ui/fonts/` | The fixed-width `CMA Desk Mono` (subsets of D2Coding), NanumSquare for the frame, and the two licence texts. |
 | Icons | `web/ui/icons/` | The drawing `icon.svg` and the PNG icons made from it. |
 | Font build | `scripts/build-fonts.py` | Makes the D2Coding subsets and gives them the family name `CMA Desk Mono`. |
@@ -41,6 +42,8 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 - Every Hangul syllable is exactly two cells wide in the terminal column. D2Coding is a Reserved Font Name under the SIL OFL 1.1, so the subsets carry the family name `CMA Desk Mono`; bold Hangul is the regular file drawn bold by the browser (`CMA Desk Mono Wide`).
 - Only the agent's text goes through Markdown. What the user typed and what a tool printed are put on the page as text, never as markup, and there is no inline style because the content security policy does not allow one.
 - A file change is shown before it is allowed and after it is done: an edit as the lines it takes away and puts in, a write as its content, a read as one line that unfolds. A task list is plain text with `[x]` and `[ ]`, and the task in progress is the bold one. An attached image is a text chip (`[Image #1]`), not a thumbnail.
+- A memory call is a row like a file call: `Memory(read /path)`, `Memory(write /path)`, `Memory(update /path)`. A write shows the text that was saved, an update the lines that changed, a read one line that unfolds, a list and a search their entries. The ID of the store, the marker lines around stored text and the note the service writes for the model are never shown.
+- The memory dialog stands where the prompt stands and comes before a permission question, so text the user typed in it is not lost; the question waits behind it. A delete is asked about with Cancel as the first choice. While a request runs the buttons stay in place with `aria-disabled`, because a disabled button drops the focus to the page and Esc would stop working.
 - A dialog can be answered without a keyboard. On a touch screen the hints about keys are hidden and the question dialog has buttons to confirm and to skip.
 - Dark is the default theme. The light theme follows `prefers-color-scheme` and can be forced with `data-theme`. Narrower windows change the layout at 1100 and 760 pixels, and motion is reduced under `prefers-reduced-motion`.
 
@@ -49,6 +52,7 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 - `web/ui/Transcript.jsx` -- how each kind of line of the conversation is drawn
 - `web/ui/PermissionDialog.jsx` -- the permission question and its choices
 - `web/ui/QuestionDialog.jsx` and `web/ui/PlanDialog.jsx` -- the dialogs of the custom tools
+- `web/ui/MemoryDialog.jsx` -- `MemoryPanel`, the views of the dialog, and `MemoryDialog`, its requests and keys
 - `web/ui/Markdown.jsx` -- the Markdown components and the link rule
 - `web/ui/fonts/README.md` -- what each font file holds and where it comes from
 - `scripts/capture-screens.mjs` -- how the pictures in the screens folder are made
@@ -56,7 +60,7 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 
 ### 5. Cross-references
 - Related modules: [Frontend](frontend.md) for the state and the connection behind the screen, [Security](security.md) for the content security policy and the file rules
-- Related ADRs: none for this layer. The reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
+- Related ADRs: `docs/decisions/ADR-002-cma-memory-store-per-user.md` (the `/memory` dialog is where the user sees and controls what is kept). The other reasons behind the design are in `docs/superpowers/specs/2026-12-10-cma-desk-design.md`
 - Related runbooks: `docs/runbook.md`
 
 ---
@@ -81,10 +85,11 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 | 진행 줄 | `web/ui/StatusLine.jsx` | 에이전트가 일하는 동안 입력 상자 위에 보이는 줄입니다. 그 아래에 할 일 목록을 보여 줍니다. |
 | 질문 대화상자 | `web/ui/QuestionDialog.jsx` | `AskUserQuestion`의 질문을 하나씩 보여 줍니다. 하나 고르기, 여러 개 고르기, 직접 입력, 건너뛰기가 있습니다. |
 | 계획 대화상자 | `web/ui/PlanDialog.jsx` | `ExitPlanMode`의 계획과 진행할 모드의 선택지, 바꿀 점을 적는 줄을 보여 줍니다. |
+| memory 대화상자 | `web/ui/MemoryDialog.jsx` | 입력 상자 자리에 열리는 `/memory` 대화상자입니다. memory 목록, 한 건의 편집, 새 memory, 삭제 전의 질문을 보여 줍니다. |
 | 목록 | `web/ui/Lists.jsx` | 할 일 목록(`[x]`, `[ ]`)과 edit가 바꾸는 줄(`-`, `+`)입니다. 대화 기록과 대화상자가 함께 씁니다. |
 | 입력 줄 | `web/ui/TextLine.jsx` | 대화상자 안에서 한 줄을 입력받습니다. 거절하는 이유, 질문의 답, 계획에서 바꿀 점에 씁니다. |
 | Markdown | `web/ui/Markdown.jsx` | 에이전트의 글을 react-markdown과 remark-gfm으로 표시합니다. 글 안의 HTML은 요소로 만들지 않고 링크는 http와 https만 허용합니다. |
-| 도구 표기 | `web/ui/format.js` | 도구 호출과 결과를 화면에 쓰는 방법을 정하고 항상 텍스트로 표시합니다. |
+| 도구 표기 | `web/ui/format.js` | 도구 호출과 결과를 화면에 쓰는 방법을 정하고 항상 텍스트로 표시합니다. `memoryView`가 memory 도구의 결과에서 줄에 보일 내용을 만듭니다. |
 | 글꼴 | `web/ui/fonts/` | 고정폭 글꼴 `CMA Desk Mono`(D2Coding의 서브셋), 틀에 쓰는 나눔스퀘어, 라이선스 문서 둘이 있습니다. |
 | 아이콘 | `web/ui/icons/` | 원본 그림 `icon.svg`와 그것으로 만든 PNG 아이콘입니다. |
 | 글꼴 빌드 | `scripts/build-fonts.py` | D2Coding의 서브셋을 만들고 가족 이름을 `CMA Desk Mono`로 설정합니다. |
@@ -97,6 +102,8 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 - 터미널 영역에서 한글 한 자는 정확히 두 칸 폭입니다. D2Coding은 SIL OFL 1.1의 Reserved Font Name이므로 서브셋의 가족 이름은 `CMA Desk Mono`입니다. 굵은 한글은 Regular 파일을 브라우저가 굵게 표시합니다(`CMA Desk Mono Wide`).
 - Markdown으로 표시하는 것은 에이전트의 글뿐입니다. 사용자가 입력한 글과 도구가 출력한 글은 마크업이 아닌 텍스트로 표시합니다. Content Security Policy가 허용하지 않으므로 inline style도 쓰지 않습니다.
 - 파일 변경은 허용하기 전과 끝난 뒤에 보여 줍니다. edit는 빼는 줄과 넣는 줄로, write는 쓸 내용으로, read는 펼칠 수 있는 한 줄로 표시합니다. 할 일 목록은 `[x]`와 `[ ]`를 쓴 텍스트이고 진행 중인 일을 굵게 표시합니다. 첨부한 이미지는 축소 그림이 아니라 글(`[Image #1]`)로 표시합니다.
+- memory 호출은 파일 호출과 같은 모양의 줄입니다. `Memory(read /경로)`, `Memory(write /경로)`, `Memory(update /경로)`처럼 표시합니다. write는 저장한 글을, update는 바뀐 줄을, read는 펼칠 수 있는 한 줄을, list와 search는 항목을 보여 줍니다. store의 ID, 저장된 글을 감싸는 표시 줄, 서비스가 모델에게 쓴 안내 문장은 표시하지 않습니다.
+- memory 대화상자는 입력 상자 자리에 열리고 권한 질문보다 먼저 보입니다. 그래서 입력하던 글이 없어지지 않고 질문은 그 뒤에서 기다립니다. 삭제를 물을 때는 취소가 첫 선택지입니다. 요청이 진행되는 동안 버튼은 `aria-disabled`로 자리에 둡니다. 비활성화한 버튼은 포커스를 페이지로 넘겨서 Esc가 동작하지 않게 되기 때문입니다.
 - 대화상자는 키보드 없이도 답할 수 있습니다. 터치 화면에서는 키 안내를 숨기고 질문 대화상자에 확인과 건너뛰기 버튼을 둡니다.
 - 기본 테마는 다크입니다. 라이트 테마는 `prefers-color-scheme`을 따르고 `data-theme`으로 고정할 수 있습니다. 창이 좁아지면 폭 1100 픽셀과 760 픽셀에서 배치가 바뀌고 `prefers-reduced-motion`이면 움직임을 줄입니다.
 
@@ -105,6 +112,7 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 - `web/ui/Transcript.jsx` -- 대화의 줄 종류마다 표시하는 방법
 - `web/ui/PermissionDialog.jsx` -- 권한 질문과 선택지
 - `web/ui/QuestionDialog.jsx`, `web/ui/PlanDialog.jsx` -- custom tool의 대화상자
+- `web/ui/MemoryDialog.jsx` -- 대화상자의 화면인 `MemoryPanel`과 요청과 키를 처리하는 `MemoryDialog`
 - `web/ui/Markdown.jsx` -- Markdown 컴포넌트와 링크 규칙
 - `web/ui/fonts/README.md` -- 글꼴 파일마다의 내용과 출처
 - `scripts/capture-screens.mjs` -- screens 폴더의 그림을 만드는 방법
@@ -112,5 +120,5 @@ The screen is drawn as a terminal. The middle column is a conversation in a fixe
 
 ### 5. 상호 참조
 - 관련 모듈: 화면의 상태 관리와 스트림 연결은 [프론트엔드](frontend.md), Content Security Policy와 파일 규칙은 [보안](security.md)에 있습니다.
-- 관련 ADR: 이 계층의 ADR은 없습니다. 설계의 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
+- 관련 ADR: `docs/decisions/ADR-002-cma-memory-store-per-user.md`(사용자가 저장된 내용을 보고 관리하는 곳이 `/memory` 대화상자입니다). 그 밖의 설계 이유는 `docs/superpowers/specs/2026-12-10-cma-desk-design.md`에 있습니다.
 - 관련 런북: `docs/runbook.md`

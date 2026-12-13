@@ -37,7 +37,7 @@ export function publicEvent(event) {
 
 // CmaError.code -> the error code a browser sees. A 403 from CMA means the server's own
 // role lacks a permission, which is not the user's doing: it shows as an upstream error.
-const PUBLIC_CODES = { not_found: 'not_found', rate_limited: 'rate_limited', invalid: 'invalid_request', forbidden: 'upstream_error', upstream: 'upstream_error' };
+const PUBLIC_CODES = { not_found: 'not_found', rate_limited: 'rate_limited', invalid: 'invalid_request', conflict: 'conflict', forbidden: 'upstream_error', upstream: 'upstream_error' };
 export const publicCode = (error) => (error?.name === 'CmaError' && PUBLIC_CODES[error.code]) || 'upstream_error';
 
 const CODES = new Map([
@@ -48,10 +48,16 @@ const CODES = new Map([
   [413, 'invalid'],
   [401, 'forbidden'],
   [403, 'forbidden'],
+  // a memory path that exists, or a memory that changed since it was read
+  [409, 'conflict'],
 ]);
 
-// Account IDs do not belong in a message that can reach a log line or a browser.
-const scrub = (text) => String(text).replace(/(^|[^0-9])[0-9]{12}(?=[^0-9]|$)/g, '$1<account>');
+// What does not belong in a message that can reach a log line: the account ID, and a path
+// the service quotes back between backticks (the path of a memory is typed by a user).
+const scrub = (text) =>
+  String(text)
+    .replace(/`\/[^`]*`/g, '`<path>`')
+    .replace(/(^|[^0-9])[0-9]{12}(?=[^0-9]|$)/g, '$1<account>');
 
 export function mapError(err) {
   if (err instanceof CmaError) return err;
@@ -64,9 +70,30 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 const DELETE_WAIT_MS = 10000;
 const DELETE_POLL_MS = 500;
+// A store holds at most 2,000 memories; the list also carries folder markers.
+const MEMORY_MAX_PAGES = 40;
+
+// One memory store per user (memory.js). The name and the metadata say which app made the
+// store and nothing about the user: the owner is on record in the app's own table. The
+// agent reads the description in its system prompt.
+const MEMORY_STORE = {
+  name: 'cma-desk-memory',
+  description: 'What this user asked to be remembered and what earlier sessions learned about the user: preferences, standing instructions and facts about their work. It belongs to one user and every session of that user reads and writes it.',
+  metadata: { app: 'cma-desk' },
+};
+const MEMORY_INSTRUCTIONS = 'Memory of this user across sessions. Read it when a request may depend on who the user is or on what was agreed before, and save what the user asks you to remember.';
+
+// A memory as the browser may see it. The store ID and the version ID stay on the server;
+// `content` is present only where CMA sent the text.
+function publicMemory(memory) {
+  const entry = { id: memory.id, path: memory.path, size: memory.content_size_bytes, sha: memory.content_sha256, updatedAt: memory.updated_at };
+  if (typeof memory.content === 'string') entry.content = memory.content;
+  return entry;
+}
 
 export function createCma({ client, agentId, runtimeArn, bucket, region, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
   const sessions = client.beta.sessions;
+  const stores = client.beta.memoryStores;
   const call = async (fn) => {
     try {
       return await fn();
@@ -81,19 +108,23 @@ export function createCma({ client, agentId, runtimeArn, bucket, region, sleep =
 
   return {
     // Not retried: a retry after a lost response would leave a second session behind.
-    async createSession({ model, tools, title }) {
+    // `memoryStoreId` is the store of the session's user. A store can be attached only
+    // here, and the tools must carry the memory toolset for it (modes.js).
+    async createSession({ model, tools, title, memoryStoreId }) {
+      const resources = [{
+        type: 's3_mount',
+        s3_uri: `s3://${bucket}/outputs/{session_id}/`,
+        region,
+        mount_path: '/mnt/outputs',
+        mount_as: 'read_write',
+        is_output: true,
+      }];
+      if (memoryStoreId) resources.push({ type: 'memory_store', memory_store_id: memoryStoreId, access: 'read_write', instructions: MEMORY_INSTRUCTIONS });
       const session = await call(() => sessions.create({
         agent: { type: 'agent_with_overrides', id: agentId, model, tools },
         environment_id: runtimeArn,
         title,
-        resources: [{
-          type: 's3_mount',
-          s3_uri: `s3://${bucket}/outputs/{session_id}/`,
-          region,
-          mount_path: '/mnt/outputs',
-          mount_as: 'read_write',
-          is_output: true,
-        }],
+        resources,
       }, NO_RETRY));
       return { id: session.id, status: session.status };
     },
@@ -143,6 +174,71 @@ export function createCma({ client, agentId, runtimeArn, bucket, region, sleep =
         page = result.next_page;
       }
       throw new CmaError('upstream', 502, `session has more than ${MAX_PAGES * PAGE_SIZE} events`);
+    },
+
+    // ---- memory stores. The caller says which store; whose store it is, is memory.js's.
+
+    // Not retried: creates are not idempotent, and a second store would be an orphan. The
+    // store object names the caller's role and the account, so only its id is returned.
+    async createMemoryStore() {
+      const store = await call(() => stores.create(MEMORY_STORE, NO_RETRY));
+      return { id: store.id };
+    },
+
+    // False once the store is gone: deleted here, or outside the app.
+    async memoryStoreExists(id) {
+      try {
+        await call(() => stores.retrieve(id));
+        return true;
+      } catch (error) {
+        if (error.code === 'not_found') return false;
+        throw error;
+      }
+    },
+
+    // Deletes the store with every memory and version in it. A store that is gone is fine.
+    async deleteMemoryStore(id) {
+      try {
+        await call(() => stores.delete(id));
+      } catch (error) {
+        if (error.code !== 'not_found') throw error;
+      }
+    },
+
+    // Every memory of the store without its text, in the order CMA lists them (by path).
+    async listMemories(storeId) {
+      const memories = [];
+      let page;
+      for (let count = 0; count < MEMORY_MAX_PAGES; count += 1) {
+        const params = { limit: PAGE_SIZE };
+        if (page) params.page = page;
+        const result = await call(() => stores.memories.list(storeId, params));
+        memories.push(...result.data.filter((item) => item.type === 'memory').map(publicMemory));
+        if (!result.next_page) return memories;
+        page = result.next_page;
+      }
+      throw new CmaError('upstream', 502, `memory store has more than ${MEMORY_MAX_PAGES} pages of memories`);
+    },
+
+    // One memory with its text. A memory of another store answers 404.
+    async getMemory(storeId, memoryId) {
+      return publicMemory(await call(() => stores.memories.retrieve(memoryId, { memory_store_id: storeId })));
+    },
+
+    // A path that already holds a memory is a conflict (409).
+    async createMemory(storeId, { path, content }) {
+      return publicMemory(await call(() => stores.memories.create(storeId, { path, content }, NO_RETRY)));
+    },
+
+    // Replaces the text if the memory still has the hash `sha`; if the agent or another
+    // window changed it since, CMA answers 409 and nothing is written.
+    async updateMemory(storeId, memoryId, { content, sha }) {
+      const precondition = { type: 'content_sha256', content_sha256: sha };
+      return publicMemory(await call(() => stores.memories.update(memoryId, { memory_store_id: storeId, content, precondition }, NO_RETRY)));
+    },
+
+    async deleteMemory(storeId, memoryId) {
+      await call(() => stores.memories.delete(memoryId, { memory_store_id: storeId }));
     },
 
     // STREAM_READY once the upstream is open, then events from now on, with partial text of

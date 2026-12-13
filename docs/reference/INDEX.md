@@ -23,7 +23,7 @@ Layer-by-layer implementation guides. Each file has the same five sections: Over
 | Security | [security.md](security.md) | present |
 | Agent · LLM | [agent-llm.md](agent-llm.md) | present |
 
-Last updated: 2026-12-10 (managed by /init-project, /add-reference-doc, /sync-docs)
+Last updated: 2026-12-12 (managed by /init-project, /add-reference-doc, /sync-docs)
 <!-- /AUTO-MANAGED -->
 
 ---
@@ -46,5 +46,5 @@ Last updated: 2026-12-10 (managed by /init-project, /add-reference-doc, /sync-do
 | 보안 | [security.md](security.md) | 있음 |
 | Agent · LLM | [agent-llm.md](agent-llm.md) | 있음 |
 
-최종 갱신: 2026-12-10 (/init-project, /add-reference-doc, /sync-docs가 관리)
+최종 갱신: 2026-12-12 (/init-project, /add-reference-doc, /sync-docs가 관리)
 <!-- /AUTO-MANAGED -->

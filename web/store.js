@@ -1,5 +1,6 @@
-// Who owns which CMA session, and how many sessions a user made today. CMA has no per-user
-// isolation, so this table is the only boundary between users. No conversation text is kept.
+// Who owns which CMA session and which CMA memory store, and how many sessions a user made
+// today. CMA has no per-user isolation, so this table is the only boundary between users.
+// No conversation text and no memory text is kept.
 import { DeleteItemCommand, GetItemCommand, PutItemCommand, QueryCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 
 // `planTold`: the agent was told that plan mode is on and not yet that it is off.
@@ -16,13 +17,18 @@ function need(value, name) {
 }
 
 const sessionKey = (id) => `sess#${id}`;
+// One item per user: the CMA memory store every session of the user is given (memory.js).
+const MEMORY_KEY = 'memstore';
 const dayKey = (day) => `day#${day}`;
 const patchOf = (patch) => Object.fromEntries(PATCHABLE.filter((field) => patch[field] !== undefined).map((field) => [field, patch[field]]));
 const newestFirst = (a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
 
+// The table kept in this process, for sample mode and tests. "Memory" here is the process's
+// own; the CMA memory store of a user is the `memoryStores` map below.
 export function createMemoryStore() {
   const sessions = new Map(); // "user\nid" -> record
   const days = new Map(); // "user\nday" -> count
+  const memoryStores = new Map(); // user -> id of the user's CMA memory store
   const key = (user, id) => `${user}\n${id}`;
   return {
     async putSession(user, { id, title, model, mode, createdAt }) {
@@ -67,6 +73,21 @@ export function createMemoryStore() {
       days.set(key(user, day), count + 1);
       return true;
     },
+    async getMemoryStore(user) {
+      need(user, 'user');
+      return memoryStores.get(user) ?? null;
+    },
+    async claimMemoryStore(user, id) {
+      need(user, 'user');
+      need(id, 'id');
+      if (!memoryStores.has(user)) memoryStores.set(user, id);
+      return memoryStores.get(user);
+    },
+    async dropMemoryStore(user, id) {
+      need(user, 'user');
+      need(id, 'id');
+      if (memoryStores.get(user) === id) memoryStores.delete(user);
+    },
   };
 }
 
@@ -91,6 +112,14 @@ const ENCODE = {
 
 export function createStore({ ddb, table, now = Date.now }) {
   const keyOf = (user, sk) => ({ user: { S: user }, sk: { S: sk } });
+
+  // The id of the user's CMA memory store, or null when none was made yet.
+  async function getMemoryStore(user) {
+    need(user, 'user');
+    const out = await ddb.send(new GetItemCommand({ TableName: table, Key: keyOf(user, MEMORY_KEY), ConsistentRead: true }));
+    return out.Item?.id?.S ?? null;
+  }
+
   return {
     async putSession(user, { id, title, model, mode, createdAt }) {
       need(user, 'user');
@@ -192,6 +221,49 @@ export function createStore({ ddb, table, now = Date.now }) {
       } catch (error) {
         if (error?.name === 'ConditionalCheckFailedException') return false;
         throw error;
+      }
+    },
+
+    getMemoryStore,
+
+    // Records `id` as the user's memory store unless one is on record, and returns the id
+    // that is on record afterwards. One conditional write, so of two requests that each
+    // made a store only one is kept; the other learns the kept id and deletes its own.
+    async claimMemoryStore(user, id) {
+      need(user, 'user');
+      need(id, 'id');
+      for (let tries = 0; tries < 2; tries += 1) {
+        try {
+          await ddb.send(new PutItemCommand({
+            TableName: table,
+            Item: { ...keyOf(user, MEMORY_KEY), id: { S: id }, createdAt: { S: new Date(now()).toISOString() } },
+            ConditionExpression: 'attribute_not_exists(sk)',
+          }));
+          return id;
+        } catch (error) {
+          if (error?.name !== 'ConditionalCheckFailedException') throw error;
+        }
+        const kept = await getMemoryStore(user);
+        if (kept) return kept;
+        // the record was dropped between the two calls: claim once more
+      }
+      throw new Error('store: the memory store record keeps changing');
+    },
+
+    // Forgets the user's memory store while `id` is the one on record; a newer record stays.
+    async dropMemoryStore(user, id) {
+      need(user, 'user');
+      need(id, 'id');
+      try {
+        await ddb.send(new DeleteItemCommand({
+          TableName: table,
+          Key: keyOf(user, MEMORY_KEY),
+          ConditionExpression: '#id = :id',
+          ExpressionAttributeNames: { '#id': 'id' },
+          ExpressionAttributeValues: { ':id': { S: id } },
+        }));
+      } catch (error) {
+        if (error?.name !== 'ConditionalCheckFailedException') throw error;
       }
     },
   };

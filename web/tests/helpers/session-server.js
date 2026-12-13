@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createSampleMemory } from '../../sample.js';
 import { createServer } from '../../server.js';
 import { createMemoryStore } from '../../store.js';
 
@@ -12,9 +13,11 @@ export const baseConfig = {
   allowedModels: ['opus', 'sonnet', 'haiku'], allowedModes: ['ask', 'auto', 'bypass'], dailySessionLimit: 30,
 };
 
+// The memory calls answer like CMA does, from stores kept in this process (sample.js).
 export function fakeCma(script = {}) {
   const calls = [];
   let count = 0;
+  const { write: _write, ...memory } = createSampleMemory({ now: () => T0 });
   const run = (name, fallback) => async (...args) => {
     calls.push([name, ...args]);
     if (script[name]) return script[name](...args);
@@ -28,6 +31,7 @@ export function fakeCma(script = {}) {
     deleteSession: run('deleteSession'),
     send: run('send'),
     listEvents: run('listEvents', []),
+    ...Object.fromEntries(Object.entries(memory).map(([name, method]) => [name, run(name, method)])),
     stream(...args) {
       calls.push(['stream', ...args]);
       return script.stream ? script.stream(...args) : (async function* () {})();

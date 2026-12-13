@@ -56,7 +56,7 @@ const ended = (frames) => assert.deepEqual(last(frames).stop_reason, { type: 'en
 
 test('the sample script holds a turn for each new feature, outside the four that take turns', () => {
   assert.deepEqual(script.turns.map((turn) => turn.name), ['text', 'seoul', 'web', 'chart']);
-  assert.deepEqual(Object.keys(script.special), ['plan', 'image', 'bash', 'todos', 'question', 'edit']);
+  assert.deepEqual(Object.keys(script.special), ['plan', 'image', 'bash', 'todos', 'question', 'edit', 'memory']);
   for (const [name, turn] of Object.entries(script.special)) assert.equal(turn.name, name);
   const all = JSON.stringify(script.special);
   assert.equal(all.includes('sent_by'), false);

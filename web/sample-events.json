@@ -2129,6 +2129,102 @@
           }
         }
       }
+    },
+    "memory": {
+      "name": "memory",
+      "match": [
+        "기억",
+        "remember"
+      ],
+      "prompt": "기억해 줘: 답은 표로 받고 싶고 담당 지역은 성동구야",
+      "events": [
+        {
+          "id": "m1",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "t1",
+          "type": "agent.tool_use",
+          "name": "memory_write",
+          "input": {
+            "store": "{store}",
+            "path": "/user/notes.md",
+            "content": "사용자가 기억해 달라고 한 내용\n- {text}\n"
+          },
+          "evaluated_permission": "allow",
+          "evaluation": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "id": "m2",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m1",
+          "model_usage": {
+            "cache_creation_input_tokens": 120,
+            "cache_read_input_tokens": 7603,
+            "input_tokens": 4,
+            "output_tokens": 72
+          }
+        },
+        {
+          "id": "r1",
+          "type": "agent.tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "Wrote /user/notes.md.\nListed as: 사용자가 기억해 달라고 한 내용"
+            }
+          ],
+          "is_error": false,
+          "tool_use_id": "t1"
+        },
+        {
+          "id": "m3",
+          "type": "span.model_request_start"
+        },
+        {
+          "id": "a1",
+          "type": "agent.message",
+          "content": [
+            {
+              "type": "text",
+              "text": "저장했습니다. 다음 세션에서도 이 내용을 읽습니다. 저장된 내용은 `/memory`에서 보고 고칠 수 있습니다."
+            }
+          ]
+        },
+        {
+          "id": "m4",
+          "type": "span.model_request_end",
+          "is_error": false,
+          "model_request_start_id": "m3",
+          "model_usage": {
+            "cache_creation_input_tokens": 80,
+            "cache_read_input_tokens": 7723,
+            "input_tokens": 4,
+            "output_tokens": 44
+          }
+        }
+      ],
+      "usage": {
+        "active_seconds": 1.4,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 200,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "cache_read_input_tokens": 15326,
+        "input_tokens": 6,
+        "list_cost": {
+          "amount": "0",
+          "currency": "USD"
+        },
+        "output_tokens": 116,
+        "server_tool_use": {
+          "web_fetch_requests": 0,
+          "web_search_requests": 0
+        }
+      }
     }
   }
 }

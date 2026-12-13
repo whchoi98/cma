@@ -1145,3 +1145,233 @@ browserTest('/export saves the conversation, /copy copies the last answer, /rena
   assert.equal(await styled(page), 0);
   assert.deepEqual(errors.filter((text) => /Content Security Policy|Refused to/i.test(text)), []);
 });
+
+// ---- memory across sessions: the rows of the memory tools and the /memory dialog
+
+// The store of the test user is one for the whole server: each test starts from an empty one.
+const emptyMemory = async (server) => assert.equal((await server.call('DELETE', '/api/memory')).status, 204);
+const memories = async (server) => (await server.call('GET', '/api/memory')).data.memories;
+const dialog = (page) => page.locator('.ask.memory');
+const area = (page) => page.locator('.memory-text textarea');
+// the browser reports every refused request on its console; a test that makes the server
+// say 409 expects that line and no other
+const unexpected = (errors) => errors.filter((message) => !/status of 409 \(Conflict\)/.test(message));
+
+browserTest('what the agent saved is a Memory row, /memory lists it, and an edit made there is saved', async (t) => {
+  const { fast } = env;
+  await emptyMemory(fast);
+  const { page, errors } = await openPage(t, fast);
+
+  await send(page, '담당 지역은 성동구라는 걸 기억해 줘');
+  await settled(page, fast, 1);
+  const row = page.locator('.row.tool').first();
+  assert.equal(await row.locator('.tool-label').innerText(), 'Memory(write /user/notes.md)');
+  assert.match(flat(await row.innerText()), /Saved 2 lines to memory \/user\/notes\.md 사용자가 기억해 달라고 한 내용 - 담당 지역은 성동구라는 걸 기억해 줘/);
+  assert.doesNotMatch(await page.locator('.transcript').innerText(), /memstore_|Listed as:/);
+  assert.equal(await page.locator('.ask').count(), 0, 'a memory tool asks nothing');
+
+  // the command opens the dialog where the prompt stands, with the keys on its list
+  await send(page, '/memory');
+  await dialog(page).waitFor();
+  assert.equal(await box(page).count(), 0);
+  await page.locator('.memory-list .option').first().waitFor();
+  await until(async () => (await dialog(page).locator('.option').count()) === 4, 'the list of one memory');
+  assert.match(flat(await dialog(page).locator('.option').first().innerText()), /^❯ 1\. \/user\/notes\.md \d+ B, \d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'listbox');
+
+  // 1 opens the memory in the editor, which takes the focus
+  await page.keyboard.press('1');
+  await area(page).waitFor();
+  assert.equal(await dialog(page).locator('.ask-title').innerText(), '/user/notes.md');
+  assert.equal(await area(page).inputValue(), '사용자가 기억해 달라고 한 내용\n- 담당 지역은 성동구라는 걸 기억해 줘\n');
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+  await area(page).fill('사용자 선호\n- 담당 지역: 마포구\n');
+  assert.match(await dialog(page).innerText(), /44 of 102,400 bytes/);
+  await page.keyboard.press('Control+Enter');
+  await dialog(page).locator('[role="status"]').waitFor();
+  assert.equal(await dialog(page).locator('[role="status"]').innerText(), 'Saved /user/notes.md');
+  const [saved] = await memories(fast);
+  assert.equal((await fast.call('GET', `/api/memory/${saved.id}`)).data.content, '사용자 선호\n- 담당 지역: 마포구\n');
+
+  // esc closes the dialog, also when a click on the page took the focus from its list (the
+  // agent is not interrupted by that key while the dialog is open): the command gets its
+  // line and the prompt is back with the focus
+  await page.evaluate(() => document.activeElement.blur());
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  await page.keyboard.press('Escape');
+  await box(page).waitFor();
+  assert.equal(await dialog(page).count(), 0);
+  assert.match(flat(await page.locator('.row.local').last().innerText()), /^> \/memory ⎿ Memories: 1$/);
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+  assert.equal(await styled(page), 0);
+  assert.deepEqual(errors, []);
+});
+
+browserTest('/memory adds a memory under a path, refuses a bad or a taken path, and asks before it deletes', async (t) => {
+  const { fast } = env;
+  await emptyMemory(fast);
+  const { page, errors } = await openPage(t, fast);
+
+  await send(page, '/memory');
+  await dialog(page).locator('text=Nothing is saved yet.').waitFor();
+  assert.deepEqual(await dialog(page).locator('.option').allInnerTexts().then((list) => list.map(flat)), ['❯ 1. Add a memory', '2. Close']);
+
+  // a new memory: the path first, Enter goes on to the text
+  await page.keyboard.press('1');
+  const path = dialog(page).locator('.memory-path input');
+  await path.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT');
+  await path.fill('user/preferences.md');
+  await page.keyboard.press('Control+Enter');
+  assert.match(await dialog(page).locator('[role="alert"]').innerText(), /^The path starts with \//);
+  assert.deepEqual(await memories(fast), [], 'nothing was sent');
+  await path.fill('/user/preferences.md');
+  assert.equal(await dialog(page).locator('[role="alert"]').count(), 0, 'typing clears what was wrong');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+  await page.keyboard.type('답변은 표로 한다');
+  await page.keyboard.press('Control+Enter');
+  await dialog(page).locator('[role="status"]').waitFor();
+  assert.equal(await dialog(page).locator('[role="status"]').innerText(), 'Saved /user/preferences.md');
+  assert.deepEqual((await memories(fast)).map((memory) => memory.path), ['/user/preferences.md']);
+
+  // the same path again is refused by the server, and said in the editor
+  await page.keyboard.press('2');
+  await path.waitFor();
+  await path.fill('/user/preferences.md');
+  await area(page).fill('다른 내용');
+  await dialog(page).getByRole('button', { name: 'Save' }).click();
+  await dialog(page).locator('[role="alert"]').waitFor();
+  assert.match(await dialog(page).locator('[role="alert"]').innerText(), /^A memory is already at this path\./);
+  await page.keyboard.press('Escape');
+  await page.locator('.memory-list').waitFor();
+
+  // a delete is asked about: Enter alone keeps the memory, 2 deletes it
+  await page.keyboard.press('1');
+  await area(page).waitFor();
+  await dialog(page).getByRole('button', { name: 'Delete' }).click();
+  await dialog(page).locator('text=Delete /user/preferences.md? The agent will no longer read it.').waitFor();
+  await page.keyboard.press('Enter');
+  await dialog(page).getByRole('button', { name: 'Delete' }).waitFor();
+  assert.equal((await memories(fast)).length, 1);
+  await dialog(page).getByRole('button', { name: 'Delete' }).click();
+  await dialog(page).locator('.ask-question').waitFor();
+  await page.keyboard.press('2');
+  await dialog(page).locator('[role="status"]').waitFor();
+  assert.equal(await dialog(page).locator('[role="status"]').innerText(), 'Deleted memory /user/preferences.md');
+  assert.deepEqual(await memories(fast), []);
+  assert.equal(await styled(page), 0);
+  assert.deepEqual(unexpected(errors), []);
+});
+
+browserTest('a memory that changed while it was open is not overwritten: the editor says so and reads it again', async (t) => {
+  const { fast } = env;
+  await emptyMemory(fast);
+  const made = (await fast.call('POST', '/api/memory', { path: '/user/preferences.md', content: '답변은 표로 한다\n' })).data;
+  await fast.call('POST', '/api/memory', { path: '/notes/todo.md', content: '할 일\n' });
+  const { page, errors } = await openPage(t, fast);
+
+  await send(page, '/memory');
+  await until(async () => (await dialog(page).locator('.option').count()) === 5, 'the list of two memories');
+  await page.keyboard.press('2');
+  await area(page).waitFor();
+  assert.equal(await area(page).inputValue(), '답변은 표로 한다\n');
+  // the agent of another session changes it meanwhile
+  const elsewhere = await fast.call('POST', `/api/memory/${made.id}`, { content: '답변은 목록으로 한다\n', sha: made.sha });
+  assert.equal(elsewhere.status, 200);
+  await area(page).fill('답변은 표로 한다\n담당 지역은 성동구\n');
+  await page.keyboard.press('Control+Enter');
+  await dialog(page).locator('[role="alert"]').waitFor();
+  assert.match(await dialog(page).locator('[role="alert"]').innerText(), /^This memory changed after it was opened\./);
+  assert.equal((await fast.call('GET', `/api/memory/${made.id}`)).data.content, '답변은 목록으로 한다\n', 'the other change stands');
+
+  await dialog(page).getByRole('button', { name: 'Read again' }).click();
+  await until(async () => (await area(page).inputValue()) === '답변은 목록으로 한다\n', 'the text as it is now');
+  assert.equal(await dialog(page).locator('[role="alert"]').count(), 0);
+  await area(page).fill('답변은 목록으로 한다\n담당 지역은 성동구\n');
+  await page.keyboard.press('Control+Enter');
+  await dialog(page).locator('[role="status"]').waitFor();
+  assert.equal((await fast.call('GET', `/api/memory/${made.id}`)).data.content, '답변은 목록으로 한다\n담당 지역은 성동구\n');
+
+  // delete all: asked about, then the store is empty
+  await page.keyboard.press('4');
+  await dialog(page).locator('text=Delete every memory? This cannot be undone, and sessions that are open can no longer use memory.').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.memory-list').waitFor();
+  assert.equal((await memories(fast)).length, 2, 'esc keeps them');
+  await page.keyboard.press('4');
+  await dialog(page).locator('.ask-question').waitFor();
+  await page.keyboard.press('2');
+  await dialog(page).locator('text=Deleted every memory. A new session starts with an empty memory.').waitFor();
+  assert.deepEqual(await memories(fast), []);
+  assert.deepEqual(unexpected(errors), []);
+});
+
+browserTest('a memory that was deleted elsewhere says so when it is opened or saved, and is taken from the list', async (t) => {
+  const { fast } = env;
+  await emptyMemory(fast);
+  const kept = (await fast.call('POST', '/api/memory', { path: '/notes/todo.md', content: '할 일\n' })).data;
+  const gone = (await fast.call('POST', '/api/memory', { path: '/user/preferences.md', content: '답변은 표로 한다\n' })).data;
+  const { page, errors } = await openPage(t, fast);
+  const rows = () => dialog(page).locator('.option').allInnerTexts().then((list) => list.map(flat));
+
+  await send(page, '/memory');
+  await until(async () => (await rows()).length === 5, 'the list of two memories');
+  // the agent of another session deletes one while the list is on the screen
+  assert.equal((await fast.call('DELETE', `/api/memory/${gone.id}`)).status, 204);
+  await dialog(page).locator('.option', { hasText: '/user/preferences.md' }).click();
+  await dialog(page).locator('[role="alert"]').waitFor();
+  assert.equal(await dialog(page).locator('[role="alert"]').innerText(), 'This memory no longer exists');
+  await until(async () => (await rows()).length === 4, 'the list as it is now');
+  assert.ok((await rows()).every((row) => !row.includes('/user/preferences.md')));
+
+  // the same for a memory that is open: the save is refused, and back shows the list without it
+  await dialog(page).locator('.option', { hasText: '/notes/todo.md' }).click();
+  await area(page).waitFor();
+  assert.equal((await fast.call('DELETE', `/api/memory/${kept.id}`)).status, 204);
+  await area(page).fill('할 일\n- 회의 준비\n');
+  await page.keyboard.press('Control+Enter');
+  await dialog(page).locator('[role="alert"]').waitFor();
+  assert.equal(await dialog(page).locator('[role="alert"]').innerText(), 'This memory no longer exists');
+  assert.equal(await area(page).inputValue(), '할 일\n- 회의 준비\n', 'what was typed is still there to copy');
+  await page.keyboard.press('Escape');
+  await dialog(page).locator('text=Nothing is saved yet.').waitFor();
+  assert.deepEqual(await rows(), ['❯ 1. Add a memory', '2. Close']);
+  // the browser reports each refused request on its console
+  assert.deepEqual(errors.filter((message) => !/status of 404 \(Not Found\)/.test(message)), []);
+});
+
+browserTest('a long list of memories scrolls inside the dialog and keeps the pointer in sight, also at 390px', async (t) => {
+  const { fast } = env;
+  await emptyMemory(fast);
+  for (let index = 0; index < 30; index += 1) {
+    const made = await fast.call('POST', '/api/memory', { path: `/notes/${String(index).padStart(2, '0')}-성수동 팝업 방문 기록.md`, content: `기록 ${index}\n` });
+    assert.equal(made.status, 201);
+  }
+  const { page, errors } = await openPage(t, fast, { viewport: { width: 390, height: 780 } });
+
+  await send(page, '/memory');
+  await until(async () => (await dialog(page).locator('.option').count()) === 33, 'the list of thirty memories');
+  const inSight = () =>
+    page.evaluate(() => {
+      const list = document.querySelector('.memory-list').getBoundingClientRect();
+      const active = document.querySelector('.memory-list .option.is-active').getBoundingClientRect();
+      return active.top >= list.top - 1 && active.bottom <= list.bottom + 1;
+    });
+  assert.ok(await page.evaluate(() => document.querySelector('.memory-list').scrollHeight > document.querySelector('.memory-list').clientHeight), 'the list is longer than its box');
+  assert.equal(await inSight(), true);
+  // up from the first row goes to the last one, which is below the box until it scrolls
+  await page.keyboard.press('ArrowUp');
+  assert.match(flat(await dialog(page).locator('.option.is-active').innerText()), /33\. Close$/);
+  await until(inSight, 'the last row in sight');
+  await page.keyboard.press('ArrowDown');
+  await until(inSight, 'the first row in sight again');
+  // the dialog is inside the window and nothing is wider than the page
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const frame = await dialog(page).boundingBox();
+  assert.ok(frame.y >= 0 && frame.y + frame.height <= 780, 'the dialog fits the window');
+  await page.keyboard.press('Escape');
+  await box(page).waitFor();
+  assert.match(flat(await page.locator('.row.local').last().innerText()), /Memories: 30$/);
+  assert.deepEqual(errors, []);
+});

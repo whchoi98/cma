@@ -1,7 +1,7 @@
 // Slash commands of the prompt: which names exist, how an input is read, and what the
 // menu offers while a name is being typed. Pure functions.
 
-const NAMES = ['model', 'clear', 'resume', 'rename', 'plan', 'todos', 'permissions', 'mcp', 'skills', 'usage', 'cost', 'context', 'status', 'config', 'theme', 'export', 'copy', 'help', 'notifications', 'install', 'logout'];
+const NAMES = ['model', 'clear', 'resume', 'rename', 'plan', 'todos', 'permissions', 'memory', 'mcp', 'skills', 'usage', 'cost', 'context', 'status', 'config', 'theme', 'export', 'copy', 'help', 'notifications', 'install', 'logout'];
 
 export const COMMANDS = NAMES.map((name) => ({
   name,
@@ -39,7 +39,8 @@ export function slashPrefix(input) {
 
 // What the menu lists for a prefix: commands first, then skills. A skill is a name or
 // `{ name, description }`; one named like a command is left out. `hidden` names commands
-// that have nothing to offer in this browser (`install` where the app cannot be installed).
+// that have nothing to offer here (`install` where the app cannot be installed, `memory`
+// where the server has no memory store).
 export function completions(prefix, skills = [], hidden = []) {
   const wanted = String(prefix ?? '').toLowerCase();
   const commands = COMMANDS.filter((command) => command.name.startsWith(wanted) && !hidden.includes(command.name));
