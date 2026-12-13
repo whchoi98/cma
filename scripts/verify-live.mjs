@@ -119,7 +119,8 @@ const problems = [];
 // Opens the app in a new browser context and signs in on the Cognito page.
 async function signIn(user) {
   await user.context?.close().catch(() => {});
-  user.context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // the clipboard is read back by the check of the Copy button
+  user.context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await user.context.newPage();
   user.page = page;
   page.on('pageerror', (error) => problems.push(`pageerror ${error.message}`));
@@ -384,6 +385,25 @@ try {
     expect(tools >= 1 && output.includes('cma-desk-live'), `the tool row does not show what the command printed: ${output.slice(0, 80) || 'no output'}`);
     expect(answer.length > 0, 'no answer row');
     return `${1 + more} question(s), ${tools} tool row(s), turn ${((Date.now() - started) / 1000).toFixed(1)} s`;
+  });
+
+  // The answer of the turn above, copied with the button under it: the clipboard holds the
+  // text as the agent wrote it, which the event list has.
+  await check('the Copy button under an answer puts that answer on the clipboard', async () => {
+    expect(firstSession && sessionOf(page) === firstSession, 'the first session is not on the screen');
+    const events = (await api(page, `/api/sessions/${firstSession}/events`)).body?.events ?? [];
+    const answers = events
+      .filter((event) => event.type === 'agent.message')
+      .map((event) => (Array.isArray(event.content) ? event.content : []).filter((block) => block?.type === 'text').map((block) => block.text).join('\n'));
+    const wanted = answers.findLast((text) => text);
+    expect(wanted, 'the session has no answer with text');
+    const row = page.locator('.row.agent').last();
+    await row.hover();
+    await row.locator('.copy').click({ timeout: 10_000 });
+    await page.waitForFunction(() => /^(Copied|복사됨)$/.test([...document.querySelectorAll('.row.agent .copy')].at(-1)?.textContent ?? ''), null, { timeout: 10_000 });
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied === wanted, `the clipboard holds ${copied.length} characters and the answer has ${wanted.length}`);
+    return `${copied.length} characters, the same as the answer in the event list`;
   });
 
   // A stream nobody writes to stays open past CloudFront's origin wait. It runs in the page

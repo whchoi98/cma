@@ -756,6 +756,61 @@ button {
   color: var(--fg);
 }
 
+/* The Copy button of an answer stands in the empty line under the answer, so it takes no
+   line of its own. It shows while the pointer or the keyboard is on the answer, under the
+   answer a turn ended with, and always where there is no pointer to hover with. */
+.row.agent .body {
+  position: relative;
+}
+.copy {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0;
+}
+.row.agent:hover .copy,
+.row.agent.is-last .copy,
+.copy:focus-visible,
+.copy.is-done,
+.copy.is-failed {
+  opacity: 1;
+}
+.copy:hover {
+  color: var(--fg);
+}
+/* the ring stays inside the empty line */
+.copy:focus-visible {
+  outline-offset: 0;
+}
+.copy.is-done {
+  color: var(--ok);
+}
+.copy.is-failed {
+  color: var(--err);
+}
+@media (hover: none) {
+  .copy {
+    opacity: 1;
+  }
+}
+/* a finger needs more than one line of text to press */
+@media (pointer: coarse) {
+  .copy::after {
+    content: "";
+    position: absolute;
+    inset: -0.25em -1ch;
+  }
+}
+
 .results {
   margin: 0;
   padding: 0;

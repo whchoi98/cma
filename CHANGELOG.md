@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add memory across sessions: one memory store of Claude Managed Agents per user, attached to every session of that user, so that a new session reads what an earlier one saved; the calls of the memory tools are rows in the transcript
 - Add the command `/memory`, which lists what the agent remembers about the user and edits, adds, deletes or clears it
 - Add `scripts/cleanup.sh memory`, which deletes the memory stores this app made
+- Add a Copy button under each answer, which puts the answer's text (Markdown) on the clipboard
 
 ### Changed
 - Keep a stopping Pod serving for 20 seconds while the ALB takes it out of rotation
@@ -79,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 세션 사이의 기억 추가: 사용자마다 Claude Managed Agents의 memory store 하나를 그 사용자의 모든 세션에 연결해 새 세션이 이전 세션에서 저장한 내용을 읽음. memory 도구 호출은 대화 기록의 줄로 표시
 - 에이전트가 사용자에 관해 기억하는 내용을 보고 수정, 추가, 삭제, 전체 삭제하는 명령 `/memory` 추가
 - 이 앱이 만든 memory store를 삭제하는 `scripts/cleanup.sh memory` 추가
+- 답마다 그 답의 글(Markdown)을 클립보드에 복사하는 복사 버튼 추가
 
 ### Changed
 - 종료되는 Pod가 ALB에서 빠지는 20초 동안 요청을 계속 처리하도록 변경

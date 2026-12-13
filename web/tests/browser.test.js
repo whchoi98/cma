@@ -84,7 +84,9 @@ function tableScript() {
 // A sample server of its own: sessions in memory, one frame every frameMs.
 async function startServer(staticDir, { frameMs, script = loadSampleScript() }) {
   const port = await freePort();
-  const config = loadConfig({ DATA_MODE: 'sample', AUTH_MODE: 'dev', HOST: '127.0.0.1', PORT: String(port) });
+  // One server plays more sessions than a user may start in a day by default (30), and the
+  // daily limit is not what these tests look at.
+  const config = loadConfig({ DATA_MODE: 'sample', AUTH_MODE: 'dev', HOST: '127.0.0.1', PORT: String(port), SESSION_DAILY_LIMIT: '1000' });
   const server = createServer({
     config,
     auth: createAuth({ config, cookieKey: 'browser-tests-only-cookie-key-0123456789' }),
@@ -1102,6 +1104,56 @@ browserTest('a file held over the prompt shows where it will go', async (t) => {
   await drag('dragleave');
   await page.locator('.prompt-box.is-drop').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.prompt-drop').count(), 0);
+});
+
+browserTest('the Copy button under an answer copies that answer, says so for a moment and takes no line of its own', async (t) => {
+  const { fast } = env;
+  const id = await fast.prepared(2, 'auto');
+  const { page, errors } = await openPage(t, fast, { path: `/#/s/${id}`, permissions: ['clipboard-read', 'clipboard-write'] });
+  await count(page, '.row.agent', 2);
+  const answers = (await fast.events(id)).filter((event) => event.type === 'agent.message').map(resultText);
+  assert.equal(answers.length, 2);
+  const button = (n) => page.locator('.row.agent').nth(n).locator('.copy');
+  const opacity = (n) => button(n).evaluate((node) => getComputedStyle(node).opacity);
+  const label = (n, text) => page.waitForFunction(([index, wanted]) => document.querySelectorAll('.row.agent')[index].querySelector('.copy').textContent === wanted, [n, text]);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+
+  // until the pointer is on an answer only the last one shows its button
+  await page.mouse.move(0, 0);
+  assert.deepEqual([await opacity(0), await opacity(1)], ['0', '1']);
+  await page.locator('.row.agent').first().hover();
+  assert.equal(await opacity(0), '1');
+
+  // the button stands in the empty line between its row and the next one
+  const placed = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.transcript .row')];
+    const at = rows.findIndex((row) => row.classList.contains('agent'));
+    const [row, next, copy] = [rows[at], rows[at + 1], rows[at].querySelector('.copy')].map((node) => node.getBoundingClientRect());
+    return { gap: next.top - row.bottom, above: copy.top - row.bottom, below: next.top - copy.bottom };
+  });
+  assert.ok(placed.gap > 0 && Math.abs(placed.above) < 1 && placed.below > -1, JSON.stringify(placed));
+
+  await button(0).click();
+  await label(0, 'Copied');
+  assert.equal(await clipboard(), answers[0], 'the text as the agent wrote it');
+  await label(0, 'Copy');
+
+  // with the keyboard
+  await button(1).focus();
+  await page.keyboard.press('Enter');
+  await label(1, 'Copied');
+  assert.equal(await clipboard(), answers[1]);
+
+  // a browser that refuses the clipboard
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+  });
+  await button(0).click();
+  await label(0, "Can't copy");
+  assert.equal(await clipboard(), answers[1], 'what was copied before is still there');
+
+  assert.equal(await styled(page), 0);
+  assert.deepEqual(errors, []);
 });
 
 browserTest('/export saves the conversation, /copy copies the last answer, /rename and /theme change the session and the look', async (t) => {

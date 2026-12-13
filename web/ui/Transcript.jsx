@@ -3,7 +3,7 @@
 // each tool call, and the result of a call under `⎿`. Everything that comes from a tool or
 // the user is put on the page as text; only the agent's text, a plan included, goes through
 // Markdown.
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { PLAN, QUESTION, TODO, parseAnswers, planOutcome, questionsOf, todosOf } from './custom.js';
 import { editDiff, fileSummary, labelParts, memoryView, previewLines, searchResults } from './format.js';
 import { getLang, t } from './i18n.js';
@@ -15,6 +15,8 @@ const SHOWN_LINES = 3;
 const SHOWN_RESULTS = 3;
 const SHOWN_DIFF = 8;
 const EXPANDED_LINES = 1000;
+const COPIED_MS = 2000;
+const COPY_LABEL = { idle: 'copy.button', done: 'copy.button.done', failed: 'copy.button.failed' };
 
 export function StartBox({ model }) {
   return (
@@ -304,14 +306,43 @@ const CustomRow = memo(function CustomRow({ row }) {
   );
 });
 
-const AgentRow = memo(function AgentRow({ row }) {
+// The button under an answer. It copies the answer as the agent wrote it (the Markdown, as
+// `/copy` does for the last answer) and says for a moment whether that worked. A browser
+// that has no clipboard for the page (an address that is not https) throws, which is a
+// failure like any other.
+function CopyButton({ text }) {
+  const [outcome, setOutcome] = useState('idle');
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    let next = 'done';
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      next = 'failed';
+    }
+    clearTimeout(timer.current);
+    setOutcome(next);
+    timer.current = setTimeout(() => setOutcome('idle'), COPIED_MS);
+  };
   return (
-    <div className="row agent">
+    <button type="button" className={outcome === 'idle' ? 'copy' : `copy is-${outcome}`} title={t('copy.button.title')} onClick={copy}>
+      {t(COPY_LABEL[outcome])}
+    </button>
+  );
+}
+
+// An answer can be copied once all of it is there. `last` marks the answer a turn ended
+// with: its button shows without a pointer on it.
+const AgentRow = memo(function AgentRow({ row, last }) {
+  return (
+    <div className={last ? 'row agent is-last' : 'row agent'}>
       <span className="gutter" aria-hidden="true">
         ●
       </span>
       <div className="body">
         <Markdown text={row.text} />
+        {row.text && !row.streaming ? <CopyButton text={row.text} /> : null}
       </div>
     </div>
   );
@@ -376,6 +407,10 @@ const LocalRow = memo(function LocalRow({ note, onPick, onCancel }) {
 export function Transcript({ state, expandAll = false, notes = [], onPick, onCancel }) {
   const running = state.status === 'running';
   const lang = getLang();
+  // the answer a turn ended with: the last row, once the agent has stopped. An answer that
+  // a tool call or a notice follows is a sentence on the way, and is not marked.
+  const end = running ? null : state.rows.at(-1);
+  const lastAnswerId = end?.kind === 'agent' && end.text ? end.id : null;
   const out = [];
   let next = 0;
   const local = (limit) => {
@@ -386,7 +421,7 @@ export function Transcript({ state, expandAll = false, notes = [], onPick, onCan
   state.rows.forEach((row, index) => {
     local(index);
     if (row.kind === 'user') out.push(<UserRow key={row.id} row={row} lang={lang} />);
-    else if (row.kind === 'agent') out.push(<AgentRow key={row.id} row={row} />);
+    else if (row.kind === 'agent') out.push(<AgentRow key={row.id} row={row} last={row.id === lastAnswerId} lang={lang} />);
     else if (row.kind === 'tool') out.push(<ToolRow key={row.id} row={row} running={running} expandAll={expandAll} lang={lang} />);
     else if (row.kind === 'custom') out.push(<CustomRow key={row.id} row={row} lang={lang} />);
     else out.push(<NoticeRow key={row.id} row={row} lang={lang} />);

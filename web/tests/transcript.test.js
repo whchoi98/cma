@@ -159,3 +159,57 @@ test('the key hint of a list stands under its options and goes away with the lis
   const closed = render([], { notes: [{ ...note, blocks: [...note.blocks, { type: 'text', text: 'Cancelled' }] }] });
   assert.doesNotMatch(closed, /Enter to select/);
 });
+
+// ---------------------------------------------------------------- the Copy button of an answer
+
+const copyButtons = (html) => html.match(/<button[^>]*class="copy[^"]*"[^>]*>[^<]*<\/button>/g) ?? [];
+const rowsOf = (html) => html.split('<div class="row ').slice(1);
+
+test('a finished answer has a Copy button and no other kind of row has one', (context) => {
+  context.after(() => setLang('en'));
+  setLang('en');
+  const call = bash('date');
+  const events = [running(), event('user.message', { content: text('무슨 요일이야?') }), call, result(call, 'Thu Dec 10'), event('agent.message', { content: text('목요일입니다.') }), idle()];
+  const notes = [{ id: 'n1', at: 0, input: '/status', blocks: [{ type: 'text', text: 'ok' }] }];
+  const html = render(events, { notes });
+  const buttons = copyButtons(html);
+  assert.equal(buttons.length, 1);
+  assert.match(buttons[0], /^<button type="button"[^>]*>Copy<\/button>$/);
+  assert.deepEqual(rowsOf(html).filter((row) => row.includes('class="copy')).map((row) => row.split(/[ "]/)[0]), ['agent']);
+  assert.doesNotMatch(html, / style=/);
+  setLang('ko');
+  assert.match(copyButtons(render(events))[0], />복사<\/button>$/);
+});
+
+test('an answer that is still streaming has no Copy button', () => {
+  const frames = [
+    running(),
+    { type: 'event_start', event: { id: 'sevt_live', type: 'agent.message' } },
+    { type: 'event_delta', event_id: 'sevt_live', delta: { type: 'content_delta', index: 0, content: { type: 'text', text: '쓰는 중' } } },
+  ];
+  const html = render(frames);
+  assert.ok(textOf(html).includes('쓰는 중'));
+  assert.equal(copyButtons(html).length, 0);
+});
+
+test('an answer without text has no Copy button', () => {
+  assert.equal(copyButtons(render([running(), event('agent.message', { content: [] }), idle()])).length, 0);
+});
+
+test('the last answer is marked once the turn has ended, so that its Copy button shows without a pointer on it', () => {
+  const call = bash('date');
+  const events = [running(), event('agent.message', { content: text('첫 답') }), call, result(call, 'Thu Dec 10'), event('agent.message', { content: text('둘째 답') })];
+  const during = render(events);
+  assert.equal(copyButtons(during).length, 2);
+  assert.doesNotMatch(during, /\bis-last\b/, 'nothing is marked while the agent works');
+  const marked = rowsOf(render([...events, idle()])).filter((row) => row.startsWith('agent is-last"'));
+  assert.equal(marked.length, 1);
+  assert.ok(marked[0].includes('둘째 답'));
+});
+
+test('an answer that a tool call follows is not marked: the turn waits there or was cut off', () => {
+  const waiting = [running(), event('agent.message', { content: text('차트를 만들겠습니다.') }), bash('python3 chart.py', 'ask'), idle({ type: 'requires_action' })];
+  const html = render(waiting);
+  assert.equal(copyButtons(html).length, 1, 'the button is there for a pointer');
+  assert.doesNotMatch(html, /\bis-last\b/);
+});
