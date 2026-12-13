@@ -1,6 +1,6 @@
 {
   "name": "cma-desk-web",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "CMA Desk web server and browser UI",
   "type": "module",

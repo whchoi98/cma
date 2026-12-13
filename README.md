@@ -1,5 +1,7 @@
 # CMA Desk
 
+버전 1.0.0 (2026-12-13). 변경 내역은 [CHANGELOG.md](CHANGELOG.md)에, 릴리스는 [GitHub Releases](https://github.com/whchoi98/cma/releases)에 있습니다.
+
 ## 개요
 
 Claude Managed Agents for Amazon Bedrock(preview)으로 만든 에이전트를 브라우저에서 터미널처럼 쓰는 데모 앱입니다. 슬래시 명령, 권한 확인, 권한 모드 전환, 도구 호출 표시가 터미널의 코딩 에이전트와 같은 방식으로 동작합니다. PWA로 설치하면 앱처럼 씁니다.
@@ -21,18 +23,20 @@ Claude Managed Agents for Amazon Bedrock(preview)으로 만든 에이전트를 �
 - **할 일 목록, 질문, 계획**: 에이전트가 할 일 목록을 갱신하고, 선택형 질문을 하고, 계획 모드에서는 계획을 먼저 승인받습니다.
 - **입력 방식**: `!`로 셸 명령을 바로 실행하고 `@`로 세션의 파일을 가리키며 이미지와 파일을 첨부합니다.
 - **도구 세 가지**: 서울 공공데이터 MCP, 출처 링크가 붙는 웹 검색, Skills를 한 에이전트가 씁니다.
+- **웹 검색 결과의 판단**: 에이전트가 검색 결과마다 질문과의 관련, 게시일, 페이지를 쓴 곳, 다른 결과와의 일치를 보고 답합니다. 한국 주제는 한국 사이트에서 먼저 찾고, 부족하면 다시 검색하며, 답의 끝에 출처 목록을 둡니다.
 - **세션 사이의 기억**: 한 세션에서 기억해 달라고 한 내용을 다음 세션이 읽습니다. 사용자마다 CMA memory store 하나를 쓰고 저장된 내용은 `/memory`에서 보고 고치고 지웁니다.
 - **파일과 산출물**: 에이전트가 만든 차트와 보고서를 화면의 Files 영역에서 엽니다.
+- **답 복사**: 답 아래의 복사(Copy) 버튼이 그 답의 Markdown을 클립보드에 복사합니다.
 - **사용자별 세션**: Cognito 로그인 뒤 자기 세션만 보입니다. 가입은 꺼져 있고 사용자는 스크립트로 만듭니다.
 - **PWA**: 설치하면 앱처럼 쓰고 대화 내용은 기기에 캐시하지 않습니다.
 
 ## 아키텍처
 
-메시지 한 번은 브라우저에서 CloudFront, 내부 ALB, 웹 서버 Pod, CMA API를 거쳐 모델과 도구로 전달됩니다. 번호는 그 순서이고 값은 2026-12-10의 템플릿과 매니페스트 기준입니다.
+메시지 한 번은 브라우저에서 CloudFront, 내부 ALB, 웹 서버 Pod, CMA API를 거쳐 모델과 도구로 전달됩니다. 번호는 그 순서이고 값은 2026-12-13의 템플릿과 매니페스트 기준입니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture/build/01-detail-architecture_16x9_dark.png">
-  <img src="docs/images/architecture/build/01-detail-architecture_16x9_light.png" alt="CMA Desk의 상세 아키텍처: 브라우저, CloudFront, VPC origin, 프라이빗 서브넷의 내부 ALB와 웹 서버 Pod, CMA API, 모델 추론, AgentCore Runtime의 tool runner와 S3, 서울의 AgentCore Gateway와 Seoul MCP 런타임, 도쿄의 AgentCore Gateway와 Web Search Tool">
+  <img src="docs/images/architecture/build/01-detail-architecture_16x9_light.png" alt="CMA Desk의 상세 아키텍처: 브라우저, CloudFront, VPC origin, 프라이빗 서브넷의 내부 ALB와 웹 서버 Pod, CMA API와 사용자별 memory store, 모델 추론, AgentCore Runtime의 tool runner와 S3, 서울의 AgentCore Gateway와 Seoul MCP 런타임, 도쿄의 AgentCore Gateway와 Web Search Tool">
 </picture>
 
 구성 요소, 요청 흐름, 역할과 권한은 [docs/architecture.md](docs/architecture.md)에 있습니다. 그림은 `bash docs/images/architecture/build.sh`로 다시 만듭니다.
@@ -93,6 +97,7 @@ docs/      # 구성, 운영 절차, 확인 기록, 구현 참조
 
 ```bash
 npm --prefix web test                 # 웹 서버와 화면 로직
+cd web && CMA_UI_PLAYWRIGHT=<playwright-core 폴더> npm run test:browser   # 샘플 모드의 브라우저 테스트
 bash scripts/tests/deploy.test.sh     # 배포 스크립트(scripts/tests/에 스크립트마다 하나)
 bash skills/tests/test_scripts.sh     # Skill 스크립트
 bash tests/run-all.sh                 # Claude Code 하네스(hook, 비밀 값 패턴, 구조)
@@ -114,7 +119,8 @@ scripts/check-identifiers.sh --all    # 환경 식별자가 커밋되지 않았�
 - 처음 시작하는 순서: [docs/onboarding.md](docs/onboarding.md)
 - 구성과 요청 흐름, 역할과 권한: [docs/architecture.md](docs/architecture.md)
 - 계층별 구현 참조: [docs/reference/INDEX.md](docs/reference/INDEX.md)
-- 변경 내역: [CHANGELOG.md](CHANGELOG.md)
+- 결정 기록(ADR): [docs/decisions/](docs/decisions/)
+- 변경 내역과 릴리스: [CHANGELOG.md](CHANGELOG.md), [GitHub Releases](https://github.com/whchoi98/cma/releases)
 - 배포, 사용자 추가, Skill 추가, 문제 해결, 정리: [docs/runbook.md](docs/runbook.md)
 - 배포하며 확인한 기록: [docs/verification/](docs/verification/)
 - 설계: [docs/superpowers/specs/2026-12-10-cma-desk-design.md](docs/superpowers/specs/2026-12-10-cma-desk-design.md)

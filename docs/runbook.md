@@ -172,6 +172,27 @@ scripts/deploy.sh rotate-origin
 
 쿠키 서명 키(`cma-desk/cookie-key`)는 웹 서버가 시작할 때 읽는다. 값을 바꾸고 웹 서버를 다시 시작하면 모든 사용자가 다시 로그인해야 한다.
 
+## 릴리스
+
+릴리스는 `main`의 한 커밋에 버전 번호를 붙이는 일이다. 배포와 따로 하고, 배포해서 확인한 상태에 붙인다. 버전은 Semantic Versioning을 따르고 세 곳에 같은 값을 쓴다: `web/package.json`의 `version`, `CHANGELOG.md`의 절 제목, git 태그 `v<버전>`.
+
+1. `CHANGELOG.md`의 영어 부분과 한국어 부분에서 `[Unreleased]`의 내용을 `[<버전>] - <날짜>` 절로 옮기고 빈 `[Unreleased]`를 남긴다. 파일 끝의 링크 두 줄도 고친다.
+2. `web/package.json`과 `web/package-lock.json`의 버전을 바꾼다.
+3. `README.md` 첫머리의 버전 줄을 고친다.
+4. 테스트와 식별자 점검을 실행하고 `Release <버전>`으로 커밋한 뒤 태그를 만든다.
+5. 사용자가 말한 뒤에 `main`과 태그를 push하고 GitHub Release를 만든다. 릴리스 노트에도 환경 식별자를 쓰지 않는다.
+
+```bash
+(cd web && npm version 1.0.0 --no-git-tag-version)        # package.json과 package-lock.json
+npm --prefix web test && bash tests/run-all.sh && scripts/check-identifiers.sh --all
+git commit -m "Release 1.0.0"
+git tag -a v1.0.0 -m "Release v1.0.0"
+git push origin main v1.0.0
+gh release create v1.0.0 --title "v1.0.0" --notes-file <릴리스 노트 파일>
+```
+
+버전을 올린 커밋은 `web/package.json`을 바꾸므로 다음 `scripts/deploy.sh web`의 이미지 태그는 그 커밋이 된다. 웹 서버는 이 버전 값을 읽지 않는다. 버전만 다른 이미지를 릴리스 때문에 다시 배포하지 않는다.
+
 ## 문제 해결
 
 먼저 볼 것은 세 가지다.

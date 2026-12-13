@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+The first release: the state deployed and verified on 2026-12-13 (`docs/verification/deploy.md`).
+
 ### Added
 - Add a browser terminal for Claude Managed Agents on Amazon Bedrock with a streamed transcript, tool call display, slash commands, a permission dialog, permission modes, and a status line
 - Add per-session model selection among Opus 5.5, Sonnet 5.5, and Haiku 5.5
@@ -65,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+첫 릴리스: 2026-12-13에 배포해 확인한 상태(`docs/verification/deploy.md`).
+
 ### Added
 - Claude Managed Agents on Amazon Bedrock용 브라우저 터미널 추가: 스트리밍 대화 기록, 도구 호출 표시, 슬래시 명령, 권한 확인 상자, 권한 모드, 상태 줄
 - 세션마다 Opus 5.5, Sonnet 5.5, Haiku 5.5 가운데 모델을 고르는 기능 추가
@@ -102,3 +110,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 데이터 버킷에서 웹 서버의 쓰기 권한을 세션별 업로드 폴더로 제한
 - pre-commit hook의 `scripts/check-identifiers.sh`로 환경 식별자가 든 커밋 차단
 - 사용자의 memory store ID를 서버에만 유지: 어떤 경로도 요청에서 받지 않고 화면에 표시하지 않으며 식별자 점검이 이 값이 든 커밋을 차단
+
+[Unreleased]: https://github.com/whchoi98/cma/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/whchoi98/cma/releases/tag/v1.0.0

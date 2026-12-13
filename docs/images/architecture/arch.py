@@ -37,7 +37,7 @@ T = dict(
     title="CMA Desk의 상세 아키텍처: 브라우저 요청에서 도구 실행까지",
     sub_en="One message from the browser to CloudFront, the web Pods, CMA and its tools",
     sub_ko="주황 화살표는 메시지 한 번이 지나는 경로, 회색 화살표는 그 경로에서 쓰는 저장소와 호출 대상",
-    note="값은 저장소의 CloudFormation 템플릿과 Kubernetes 매니페스트 기준, 2026-12-10, 서울 리전과 도쿄 리전",
+    note="값은 저장소의 CloudFormation 템플릿과 Kubernetes 매니페스트 기준, 2026-12-13, 서울 리전과 도쿄 리전",
     out="AWS 밖",
     edge="글로벌 엣지",
     seoul="서울 리전 (ap-northeast-2)",
@@ -59,7 +59,8 @@ T = dict(
                     "Pod Identity 역할로 서명해 CMA 호출", "교체될 때 종료 전 20초 대기"]),
     cma=dict(title="CMA API", chip="cma-desk",
              lines=["Claude Managed Agents for Amazon Bedrock", "에이전트 정의: 시스템 prompt, 내장 도구, MCP 서버 2개, Skills",
-                    "user.message를 받아 이벤트 스트림으로 응답", "권한 확인이 필요한 호출은 세션을 멈추고 대기"]),
+                    "user.message를 받아 이벤트 스트림으로 응답", "권한 확인이 필요한 호출은 세션을 멈추고 대기",
+                    "사용자별 memory store 연결"]),
     cog=dict(title="Cognito 사용자 풀", lines=["가입을 끈 풀, PKCE 로그인"]),
     ddb=dict(title="DynamoDB", lines=["세션 소유자, 대화 내용은 없음"]),
     sec=dict(title="Secrets Manager", lines=["쿠키 서명 키, origin 확인 값"]),
@@ -81,7 +82,7 @@ T = dict(
     panels=[
         ("세션 격리와 권한 경계", [
             "CMA에는 사용자별 격리가 없어 웹 서버의 소유자 확인이 유일한 경계",
-            "소유자가 아닌 세션 요청은 404로 응답",
+            "소유자가 아닌 세션과 memory 요청은 404로 응답",
             "tool runner의 S3 범위는 자기 세션의 outputs/와 skills/",
             "기본 권한 모드는 bash, write, edit와 웹 검색을 실행 전에 확인",
         ]),

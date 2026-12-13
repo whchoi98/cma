@@ -34,6 +34,7 @@ docs/      구성, 운영 절차, 확인 기록, 구현 참조(reference/), ADR(
 - CMA 호출 헤더는 SDK(`@anthropic-ai/bedrock-sdk`)가 직접 추가한다(`anthropic-beta: managed-agents-2026-04-01`, `anthropic-version: 2026-10-21`). 코드에서 덮어쓰지 않는다. 생성과 이벤트 전송 요청은 재시도 0회(`{ maxRetries: 0 }`)로 보낸다.
 - Node.js 24 이상, ESM. 의존성은 정확한 버전으로 고정하고(`npm install --save-exact`) `package-lock.json`을 커밋한다.
 - 커밋: 원격 `origin`은 GitHub의 공개 저장소 `whchoi98/cma`다. push는 사용자가 말할 때만 한다. 메시지는 영어, AI 표기와 `Co-Authored-By` 없음. 코드 주석은 영어, 문서는 한국어.
+- 릴리스: 버전은 `web/package.json`, `CHANGELOG.md`의 절 제목, 태그 `v<버전>` 세 곳에 같은 값으로 쓴다. 태그와 GitHub Release는 사용자가 말할 때만 만든다. 절차는 `docs/runbook.md`의 "릴리스"에 있다.
 - 문서 언어의 예외: `CHANGELOG.md`, `docs/reference/`, `docs/decisions/`, `docs/runbooks/`는 영어와 한국어를 한 파일에 함께 쓴다(영어가 먼저). `/project-init:sync-docs`와 `check-bilingual.py`가 이 형식을 점검한다.
 - 환경 식별자(계정 ID, ARN, CloudFront 주소, 보안 그룹과 subnet과 VPC ID, 런타임과 에이전트와 세션 ID, memory store와 memory의 ID, Cognito 풀 ID와 도메인)는 커밋하지 않는다. 실제 값은 `infra/env.local.sh`(gitignore)에만 둔다. 커밋 전에 `scripts/check-identifiers.sh`가 통과해야 한다.
 - 비밀 값(로그인 암호, Seoul API 키, origin 확인 헤더 값, 쿠키 서명 키)은 저장소, 스택 출력, 로그, 터미널 출력에 남기지 않는다. `GetAgentRuntime` 결과의 환경 변수 필드는 조회하지 않는다.
