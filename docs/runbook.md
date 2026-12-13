@@ -101,6 +101,8 @@ CMA_UI_PLAYWRIGHT=<playwright-core 폴더> node scripts/verify-live.mjs   # 한 
 
 웹 서버는 세션을 만들 때마다 memory toolset이 든 도구 목록을 보낸다. toolset이 에이전트 정의에 없고 세션의 도구 목록에만 있어도 세션이 만들어지는 것은 확인했다. `agent`를 먼저 배포하는 이유는 무엇을 저장할지 정하는 시스템 프롬프트 때문이다.
 
+배포 전에 만든 세션은 store 없이 전과 같이 동작한다. 그런 세션에서 권한 모드를 바꾸면 toolset이 든 도구 목록이 전송되는데 이 갱신이 받아들여지는 것도 확인했다(`docs/verification/memory-store.md`의 25번).
+
 ### 세 단계에 걸친 변경
 
 웹 서버 역할의 권한, 에이전트 정의, 웹 서버를 함께 바꾼 변경(2026-12-12의 첨부와 화면이 답하는 도구)은 이 순서로 배포한다.
@@ -129,6 +131,8 @@ scripts/verify-web.sh && scripts/verify-edge.sh
 ```
 
 Pod는 하나씩 교체된다. 새 Pod는 ALB가 대상을 정상으로 판정한 뒤에 준비 상태가 되고(readiness gate), 교체되는 Pod는 20초 동안 요청을 계속 처리한 뒤 종료한다(preStop). 교체 중에 열려 있던 스트림은 끊기고 화면이 다시 연결한다. 측정값은 `docs/verification/deploy.md`의 "Pod 교체와 요청"에 있다.
+
+`web` 단계가 끝난 직후에는 종료 대기 중인 기존 Pod가 목록에 남아 있다. 그때 `scripts/verify-web.sh`를 실행해 마지막 항목(Pod에서 ALB로 보낸 요청)만 `could not run`으로 실패하면 기존 Pod가 없어진 뒤 다시 실행한다(`docs/verification/deploy.md`의 2026-12-13 기록).
 
 열려 있는 앱은 새 service worker를 받아 "새 버전" 안내를 보여 준다.
 

@@ -1,8 +1,10 @@
-# memory store의 확인 기록 (22, 23, 24)
+# memory store의 확인 기록 (22, 23, 24, 25)
 
 2026-12-12(UTC)에 서울 리전의 CMA로 확인한 기록이다. 세션 사이의 기억을 화면에 추가하기 전에 CMA의 memory store가 어떤 호출을 받고 에이전트의 memory 도구가 어떤 이벤트를 남기는지 확인했다. 스크립트는 `scripts/spike/22-memory-store.mjs`, `scripts/spike/23-memory-edges.mjs`, `scripts/spike/24-memory-open-session.mjs`이고 `scripts/spike/run.sh <스크립트>`로 실행한다. 세 스크립트 모두 실험용 임시 에이전트와 Sonnet 5.5로 실행했다.
 
 24번은 화면을 만든 뒤에 추가했다. 문서를 쓰면서 삭제에 관한 두 가지를 확인하지 않은 채 적은 것을 찾았기 때문이다. 열려 있는 세션이 쓰는 store를 삭제했을 때의 동작과 삭제한 memory의 버전이 남는지다.
+
+25번(`scripts/spike/25-memory-older-session.mjs`)은 2026-12-13(UTC)에 화면을 배포한 뒤에 추가했다. 배포 전에 만든 세션이 새 웹 서버가 보내는 도구 목록을 받는지 확인하지 않은 채 배포했기 때문이다. 앞의 셋과 같이 임시 에이전트와 Sonnet 5.5로 실행했고 세션은 삭제했으며 에이전트는 archive했다.
 
 원본 결과는 `docs/verification/raw/`에 있고 커밋하지 않는다. 실험이 만든 store는 삭제했고 임시 에이전트는 archive했으며 세션은 삭제했다. 실행이 끝난 뒤 store 목록에 남은 것은 0개였다. 이벤트 원본에서 식별자를 지운 사본이 `web/tests/fixtures/`의 `memory-save.json`, `memory-recall.json`, `memory-tools.json`, `memory-gone.json`이고 화면 테스트가 이 파일을 쓴다.
 
@@ -83,6 +85,18 @@
 - store를 지정하지 않은 `memory_list`의 결과에는 store ID가 있다. 화면은 이 줄의 ID를 표시하지 않는다(`web/ui/format.js`). 에이전트가 자기 답에 ID를 적을 수도 있어서 시스템 프롬프트가 적지 않게 한다.
 - memory 한 건을 지워도 지우기 전의 글이 store의 버전 기록에 남는다. 화면과 웹 서버에는 버전을 읽는 경로가 없어 사용자는 볼 수 없고 웹 서버 역할이나 계정의 권한으로 API를 호출하면 읽힌다. 글을 완전히 없애는 방법은 전체 삭제(store 삭제)다. 버전의 글만 지우는 호출(`memoryVersions.redact`)은 쓰지 않았다.
 
+## 배포 전에 만든 세션 (25)
+
+배포 전에 만든 세션은 store가 없고 그 세션의 에이전트 버전과 도구 목록에 memory toolset이 없다. 새 웹 서버는 권한 모드를 바꿀 때 toolset이 든 도구 목록 전체를 그 세션에 보낸다. 같은 조건의 세션을 만들어 확인했다.
+
+| 확인한 것 | 결과 |
+| --- | --- |
+| toolset 없는 정의와 도구 목록으로 만든 세션의 첫 턴 | `end_turn`으로 끝났다. |
+| 그 세션의 `tools`를 toolset이 든 목록으로 갱신 | 받아들여졌다. 같은 갱신을 한 번 더 보내도 받아들여졌다. |
+| 갱신 뒤의 턴 | 기억해 둔 내용이 있는지 묻자 memory 도구를 호출하지 않고 없다고 답했다. 호출 0건, `end_turn`, 오류 이벤트 0건. |
+
+앱은 세션을 만들 때만 store를 붙인다(`web/cma.js`의 `createSession`). 그래서 배포 전에 만든 세션은 배포 뒤에도 memory 없이 전과 같이 동작한다. 이미 만든 세션에 store를 나중에 붙이는 호출은 시도하지 않았다.
+
 ## 한도 (문서의 값)
 
 | 대상 | 한도 | 출처 |
@@ -100,7 +114,7 @@ memory store를 쓰려고 웹 서버 역할이나 스택을 바꾸지 않았다.
 - CloudTrail의 관리 이벤트에 실험의 호출이 `CreateAnthropicMemoryStore`, `GetAnthropicMemoryStore`, `ListAnthropicMemoryStores`, `DeleteAnthropicMemoryStore`로 기록됐다. 자원 형식은 `AWS::Bedrock::AnthropicMemoryStore`이고 ARN의 모양은 `arn:aws:bedrock:ap-northeast-2:<계정 ID>:project/default/anthropic-memory-store/<store ID>`다.
 - IAM 정책 시뮬레이션(`aws iam simulate-principal-policy`)에서 웹 서버 역할의 이 네 작업이 `project/default`와 store 자원 모두에서 `allowed`였다. `bedrock:CreateAnthropicSessionConnection`은 전과 같이 `explicitDeny`다.
 
-memory 한 건을 만들고 읽고 고치고 지우는 호출은 관리 이벤트에 나오지 않아 작업 이름을 알지 못한다. 그래서 시뮬레이션으로 확인하지 못했고 배포한 뒤 `scripts/verify-live.mjs`가 웹 서버를 거쳐 그 호출을 한 번씩 보내 확인한다.
+memory 한 건을 만들고 읽고 고치고 지우는 호출은 관리 이벤트에 나오지 않아 작업 이름을 알지 못한다. 그래서 시뮬레이션으로 확인하지 못했다. 배포한 뒤(2026-12-13) `scripts/verify-live.mjs`가 웹 서버를 거쳐 그 호출을 한 번씩 보냈고 모두 허용됐다. store 생성, memory의 목록과 읽기, 추가(201), 수정(200), 삭제(204), store 삭제다. 출력은 `docs/verification/deploy.md`의 "세션 사이의 기억 배포와 확인"에 있다.
 
 ## 화면에 반영한 것
 
@@ -114,9 +128,9 @@ memory 한 건을 만들고 읽고 고치고 지우는 호출은 관리 이벤�
 
 - memory 도구를 `always_ask`로 둔 세션과 쓰기 도구를 끈 세션의 동작. 갱신이 받아들여지는 것만 확인했다.
 - `access: read_only`로 붙인 store.
-- Opus 5.5와 Haiku 5.5. 세 스크립트는 Sonnet 5.5로만 실행했다.
+- Opus 5.5와 Haiku 5.5. 스크립트 넷은 Sonnet 5.5로만 실행했다.
 - 크기와 개수의 한도를 넘긴 요청의 응답.
 - archive한 store의 동작.
 - store를 삭제하면 그 안의 버전도 함께 없어지는지. 삭제된 store에는 어떤 호출도 404로 답해서 조회할 방법이 없다. CMA 문서는 store를 삭제하면 memory와 버전이 함께 삭제된다고 설명한다.
 - 버전의 글을 지우는 `redact` 호출.
-- 웹 서버 역할로 보낸 memory 호출. 실험은 개발 서버의 자격 증명으로 실행했다. 배포한 뒤의 확인은 `docs/verification/deploy.md`에 기록한다.
+- 웹 서버 역할로 보낸 버전 조회(`memoryVersions`). 화면에 그 경로가 없어 `scripts/verify-live.mjs`도 보내지 않는다. 실험은 개발 서버의 자격 증명으로 실행했다.

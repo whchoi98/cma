@@ -370,3 +370,75 @@ Result: all checks passed.
 - ask나 bypass 모드로 승인한 계획. 화면 확인은 auto mode로만 했다.
 - GIF와 WebP 이미지, 10 MiB에 가까운 파일의 업로드.
 - 앱 설치(PWA), 실제 알림, 휴대폰에서 키보드가 올라올 때의 화면 높이. headless Chromium으로는 확인할 수 없다.
+
+## 세션 사이의 기억 배포와 확인 (2026-12-13)
+
+사용자별 memory store와 `/memory` 화면을 더한 커밋(`66a746a`)을 `agent`, `web` 순서로 배포하고 배포된 화면에서 확인했다. 웹 서버 역할과 스택은 바꾸지 않았으므로 `core`는 배포하지 않았다. 배포 전 `scripts/deploy.sh status`에서 스택 셋은 `UPDATE_COMPLETE`, `CREATE_COMPLETE`, `UPDATE_COMPLETE`였다.
+
+### 배포
+
+| 단계 | 한 일 | 결과 |
+| --- | --- | --- |
+| `agent` | 에이전트 `cma-desk`의 정의에 memory toolset과 시스템 프롬프트의 "기억" 부분을 반영했다. | 02:40(UTC)에 에이전트 버전 3 |
+| `web` | 이미지 `66a746a`를 배포했다. | 02:40:57에 시작해 02:43:45에 단계가 끝났다. Pod 둘이 하나씩 교체됐다 |
+
+첫 새 Pod는 배치될 노드가 없어 02:41:27에 `FailedScheduling`이 한 번 기록됐고 Karpenter가 노드를 만든 뒤인 02:41:59에 배치됐다. 그동안 기존 Pod 둘(`aeacc18`)이 요청을 처리했다.
+
+### 배포 후 확인
+
+`scripts/verify-edge.sh`는 9개 항목이 모두 통과했다.
+
+`scripts/verify-web.sh`는 두 번 실행했다. `web` 단계가 끝나고 11초 뒤인 02:43:56의 실행은 Pod를 3개로 세었고 마지막 항목(Pod에서 ALB로 보낸 요청)이 `could not run`으로 실패했다. 이 항목은 목록의 첫 Pod에서 요청을 실행하는데 Pod 목록은 이름순이고 종료 대기 중이던 기존 Pod의 이름이 새 Pod보다 앞이었다. 종료되는 컨테이너에서 명령이 실행되지 못한 것으로 추정한다. 기존 Pod가 없어진 뒤인 02:44:23의 실행에서는 10개 항목이 모두 통과했다. Pod 둘은 서브넷 2개, 가용 영역 2개에 있고 그 서브넷에는 인터넷 게이트웨이로 가는 기본 경로가 없다. ALB는 내부용이고 Pod에서 보낸 요청은 5초 안에 응답을 받지 못했다.
+
+스크립트는 고치지 않았다. 롤아웃 직후에 실행해 이 항목만 실패하면 기존 Pod가 없어진 뒤 다시 실행한다.
+
+### 사용자 화면에서 한 확인
+
+`scripts/verify-live.mjs`에 memory 항목 두 개를 더해 15개로 실행했다. 첫 실행에서 모두 통과했다.
+
+```text
+# cma-desk live
+
+Run at 2026-12-13T02:44:59Z.
+
+- [PASS] a new user signs in on the Cognito page and /api/me answers 200: 1.7 s from the first page to the prompt
+- [PASS] the service worker is active and /api/ answers come from the network: the page comes from the worker after a reload, /api/me does not
+- [PASS] Haiku 5.5 with ask permissions: bash asks first, 1 allows it, the result and an answer show: 1 question(s), 1 tool row(s), turn 6.0 s
+- [PASS] the seoul-chart skill makes a PNG that the Files panel lists and downloads: 2 file(s), a PNG of 41229 bytes, turn 60 s
+- [PASS] a stream without messages stays open for 90 seconds through CloudFront: one ready event, no error, still open after 90 s
+- [PASS] TodoWrite is answered by the page: the task list shows and nothing is asked: 4 call(s), each answered once, 3 of 3 tasks done in the last list, turn 13.4 s
+- [PASS] a picture goes with the message and the agent reads an uploaded file at /mnt/outputs/uploads: the code from the file and the colour are in the answer, turn 7.1 s
+- [PASS] AskUserQuestion opens a question box and the chosen option reaches the agent: 4 options with the typed one, option 2 chosen and named in the answer, turn 7.2 s
+- [PASS] plan mode: no bash, write or edit call before the plan is approved, and the file is written after: 0 writing calls before the approval, 1 after, plan-check.txt is in the files, 15.6 s with the approval
+- [PASS] memory: what one session saved a new session recalls, and /memory lists it: 1 writing call(s) in 8.2 s, the alias named by a new session in 7.0 s, /memory lists 1 memory(ies); add 201, taken path 409, edit 200, stale edit 409, delete 204
+- [PASS] another user gets 404 for the first user's session and memory: the session, its events, files, stream and a message all answer 404; so do reading and deleting the memory, and the other user's own list is empty
+- [PASS] the sessions of the first user are deleted through the app: 8 session(s) deleted
+- [PASS] the memory of the first user is deleted through the app: 1 memory(ies) deleted with the store
+- [PASS] after signing out /api/me answers 401: back on the sign-in screen
+- [PASS] no temporary user is left in the user pool: 2 created and deleted, 8 session(s) deleted in all
+
+Browser errors seen (14):
+- Failed to load resource: the server responded with a status of 401 ()
+- Failed to load resource: the server responded with a status of 409 ()
+- Failed to load resource: the server responded with a status of 404 ()
+
+Result: all checks passed.
+```
+
+- 기억: Sonnet 5.5 세션에 임의의 별칭을 기억하게 했다. 쓰는 memory 도구 호출 1건이 확인 없이 허용됐고 새 세션이 그 별칭을 답했다. 대화에는 store ID가 표시되지 않았고 `/memory` 목록에 1건이 나왔다.
+- 웹 서버 역할의 memory 호출: 화면이 보내는 요청을 로그인한 사용자로 한 번씩 보냈다. 추가 201, 같은 경로에 추가 409, 수정 200, 지난 `sha`로 수정 409, 삭제 204다. 배포 전에는 개발 서버의 자격 증명으로만 확인했던 호출이다(`docs/verification/memory-store.md`의 "웹 서버 역할의 권한").
+- 격리: 다른 사용자는 첫 사용자의 memory를 읽는 요청과 지우는 요청에 404를 받았고 자기 목록은 비어 있었다.
+- 브라우저 오류 14건은 401, 409, 404 응답 세 종류이고 다른 오류는 없었다. 세 가지 모두 확인 항목이 받으려고 보낸 요청의 응답이다(로그인하지 않은 `/api/me`, 같은 경로와 지난 `sha`의 요청, 다른 사용자의 요청).
+- 실행 뒤 임시 사용자 둘, 세션 8개, 첫 사용자의 store가 삭제됐다. `scripts/cleanup.sh memory`(삭제 없이 목록만 출력)는 store 0개와 기록 0개를 보고했다.
+
+### 배포 전에 만든 세션
+
+배포 전에 만든 세션은 store가 없고 도구 목록에 memory toolset이 없다. 새 웹 서버는 그런 세션에도 권한 모드를 바꿀 때 toolset이 든 도구 목록을 보낸다. 배포한 뒤에 이 경우를 확인하지 않은 것을 알았고 같은 조건의 임시 세션으로 측정했다(`scripts/spike/25-memory-older-session.mjs`). 갱신은 받아들여졌고 그 뒤의 턴은 memory 도구 호출 없이 `end_turn`으로 끝났다. 표는 `docs/verification/memory-store.md`의 "배포 전에 만든 세션 (25)"에 있다.
+
+### 확인하지 않은 것
+
+- 배포 전에 실제로 만든 세션. 위 측정은 같은 조건으로 새로 만든 임시 세션이다. 사용자의 기존 세션은 열지 않았다.
+- Opus 5.5와 Haiku 5.5 세션의 memory 도구. 확인은 Sonnet 5.5로만 했다.
+- 권한 모드별 memory 도구. 확인 항목은 화면이 그때 쓰던 모드의 세션 둘로만 실행했고 어느 모드였는지는 기록하지 않는다.
+- `/memory` 대화상자의 버튼으로 한 추가, 수정, 삭제. 배포된 화면에서는 목록이 표시되는 것만 보았고 추가, 수정, 삭제는 대화상자가 보내는 것과 같은 요청을 직접 보냈다. 대화상자의 동작은 샘플 모드의 브라우저 테스트가 확인한다.
+- memory가 많은 store(2,000개 한도에 가까운 경우)의 목록 응답 시간.
