@@ -46,6 +46,30 @@ test('system prompt covers the rules of the design', () => {
   assert.ok(prompt.length < 6000, 'system prompt stays short');
 });
 
+// For a Korean query the search service returns mostly English and Japanese pages, and a
+// country input or another Region does not change that (docs/verification/web-search.md).
+// What does is a search limited to Korean sites, and an agent that judges what came back.
+test('system prompt says how to search for Korean topics and how to work with the results', () => {
+  const prompt = readFileSync(new URL('../../agent/system-prompt.md', import.meta.url), 'utf8');
+  const start = prompt.indexOf('## 웹 검색');
+  assert.ok(start >= 0, 'the prompt has a web search section');
+  const section = prompt.slice(start, prompt.indexOf('\n## ', start + 1));
+  // how to search: Korean sites first, the period as a filter and not as words of the query
+  for (const needle of ['filters.domainFilter.include', '"kr"', 'filters.publishedDateFilter.from', '다시 검색']) {
+    assert.ok(section.includes(needle), `the web search section mentions ${needle}`);
+  }
+  // what to judge before answering, and what the answer is made of
+  for (const needle of ['게시일', '공식', '일치', '결론', '확인하지 못한']) {
+    assert.ok(section.includes(needle), `the web search section mentions ${needle}`);
+  }
+  // pages in another language (the Japanese edition of a Korean site is one), the sources of
+  // the answer with a title in such a language written in Korean, and text in a result
+  for (const needle of ['일본어판', '답할 수 없을 때만', '출처', '[제목](URL)', '한국어로 옮겨', '지시']) {
+    assert.ok(section.includes(needle), `the web search section mentions ${needle}`);
+  }
+  assert.ok(!section.includes('입력이 없으므로'), 'the section no longer says the tool has no country input');
+});
+
 // The memory store of the user is attached to every session (web/memory.js).
 test('system prompt says when to read memory, what to save and what never to save', () => {
   const prompt = readFileSync(new URL('../../agent/system-prompt.md', import.meta.url), 'utf8');

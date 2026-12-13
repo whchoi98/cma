@@ -40,6 +40,7 @@ One CMA agent named `cma-desk` answers every session. Its definition (system pro
 - MCP goes through AgentCore Gateways with the `AWS_IAM` authorizer, and CMA calls them with the session role. The tool names are `seoul___<tool>` and `web___WebSearch`. The web search gateway is in Tokyo because the connector is not offered in Seoul, so search queries leave Seoul.
 - Skills are files. S3 `skills/` is mounted read-only at `/mnt/skills`, and results go to `/mnt/outputs` (S3 `outputs/<session id>/`), because the tool container is replaced after 900 idle seconds and the files in `/mnt/workspace` are lost with it.
 - An answer that used web search carries source links. The system prompt asks for them and tells the agent to treat search results as outside material, and the smoke test checks that the answer cites a result URL.
+- The search service answers a Korean query mostly with English pages and some Japanese ones, and a country input or another Region does not change that. So the system prompt tells the agent how to search and what to do with the results: a short query with the period as a date filter, Korean sites first for Korean topics (`filters.domainFilter.include`, where `kr` stands for every `.kr` site), a judgment of each result before the answer (relevance, date, who wrote it, agreement), up to four searches, and a page that is neither Korean nor English only when nothing else answers, its title written in Korean with the site and the language. The target stays on the connector's default version because `userLocation.country` of version 1.3.1 made no difference. The measurements are in `docs/verification/web-search.md`.
 - The SDK (`@anthropic-ai/bedrock-sdk`) adds the CMA beta headers itself and the code does not override them. Creating an agent, creating a session and sending an event are not retried.
 
 ### 4. Code Pointers
@@ -94,6 +95,7 @@ CMA 에이전트 `cma-desk` 하나가 모든 세션에 답합니다. 정의(시�
 - MCP는 authorizer가 `AWS_IAM`인 AgentCore Gateway를 거치고 CMA가 세션 역할로 호출합니다. 도구 이름은 `seoul___<도구>`와 `web___WebSearch`입니다. connector가 서울에서 제공되지 않아 웹 검색 게이트웨이는 도쿄에 있고 검색어는 서울 밖으로 전달됩니다.
 - Skill은 파일입니다. S3의 `skills/`를 `/mnt/skills`에 읽기 전용으로 마운트하고 결과는 `/mnt/outputs`(S3의 `outputs/<세션 ID>/`)에 저장합니다. 유휴 900초 뒤에는 tool 컨테이너가 새로 만들어지고 `/mnt/workspace`의 파일이 없어지기 때문입니다.
 - 웹 검색 결과를 쓴 답에는 출처 링크가 있어야 합니다. 시스템 prompt가 이를 요구하고 검색 결과를 외부 자료로 다루게 하며 smoke 테스트가 답에 검색 결과의 URL이 있는지 확인합니다.
+- 검색 서비스는 한국어 검색어에 영어 페이지를 주로 돌려주고 일본어 페이지가 섞이며, 국가 입력이나 다른 리전으로는 바뀌지 않습니다. 그래서 시스템 prompt가 검색하는 방법과 결과를 다루는 방법을 정합니다. 검색어는 짧게 쓰고 기간은 날짜 필터로 정하며, 한국 주제는 한국 사이트에서 먼저 찾습니다(`filters.domainFilter.include`, `kr`은 `.kr`로 끝나는 모든 사이트). 답하기 전에 결과마다 관련, 게시일, 쓴 곳, 일치를 판단하고 네 번까지 검색합니다. 한국어도 영어도 아닌 페이지는 다른 결과로 답할 수 없을 때만 쓰고 제목을 한국어로 옮겨 사이트와 언어를 함께 적습니다. 버전 1.3.1의 `userLocation.country`는 결과를 바꾸지 않아 대상은 connector의 기본 버전을 유지합니다. 테스트 결과는 `docs/verification/web-search.md`에 있습니다.
 - CMA의 beta 헤더는 SDK(`@anthropic-ai/bedrock-sdk`)가 직접 추가하고 코드에서 덮어쓰지 않습니다. 에이전트 생성, 세션 생성, 이벤트 전송은 재시도하지 않습니다.
 
 ### 4. 코드 포인터

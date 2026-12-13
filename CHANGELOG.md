@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lower the user pool password minimum from 12 to 8 characters
 - Send a line that starts with a path as a message instead of reporting an unknown command, so that a request typed after an uploaded file's path goes to the agent
 - Send the go-ahead for an approved plan as a message after the approval result, so that auto mode runs the plan's commands instead of refusing the first one
+- Have the agent judge web search results before it answers (relevance, date, who wrote the page, agreement between results), search again when they fall short, and say what one source alone supports and what it could not confirm
+
+### Fixed
+- Keep Japanese text out of answers that use web search: the agent searches Korean sites first for Korean topics, uses a page that is neither Korean nor English only when nothing else answers, and writes the title of such a page in Korean with its site and language
 
 ### Security
 - Limit the tool runner's session connection to its own session
@@ -88,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 사용자 풀의 암호 최소 길이를 12자에서 8자로 변경
 - 경로로 시작하는 줄을 알 수 없는 명령으로 안내하지 않고 메시지로 전송: 올린 파일의 경로 뒤에 쓴 요청이 에이전트에 전달됨
 - 승인한 계획의 진행 지시를 승인 결과 뒤에 메시지로 전송: auto mode가 계획의 첫 명령을 거절하지 않고 실행함
+- 에이전트가 답하기 전에 웹 검색 결과를 판단하도록 변경(질문과의 관련, 게시일, 페이지를 쓴 곳, 결과 사이의 일치): 부족하면 다시 검색하고 출처가 하나뿐인 내용과 확인하지 못한 점을 답에 밝힘
+
+### Fixed
+- 웹 검색을 쓴 답에 일본어 글이 나오지 않도록 수정: 한국 주제는 한국 사이트에서 먼저 찾고, 한국어도 영어도 아닌 페이지는 다른 결과로 답할 수 없을 때만 쓰며, 그 페이지의 제목은 한국어로 옮겨 사이트와 언어를 함께 적음
 
 ### Security
 - tool runner의 세션 연결 권한을 자기 세션으로 제한
