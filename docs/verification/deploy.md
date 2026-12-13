@@ -442,3 +442,94 @@ Result: all checks passed.
 - 권한 모드별 memory 도구. 확인 항목은 화면이 그때 쓰던 모드의 세션 둘로만 실행했고 어느 모드였는지는 기록하지 않는다.
 - `/memory` 대화상자의 버튼으로 한 추가, 수정, 삭제. 배포된 화면에서는 목록이 표시되는 것만 보았고 추가, 수정, 삭제는 대화상자가 보내는 것과 같은 요청을 직접 보냈다. 대화상자의 동작은 샘플 모드의 브라우저 테스트가 확인한다.
 - memory가 많은 store(2,000개 한도에 가까운 경우)의 목록 응답 시간.
+
+## 복사 버튼과 웹 검색 규칙의 배포와 확인 (2026-12-13)
+
+답 아래의 복사 버튼을 더한 커밋(`9befcb6`)과 시스템 프롬프트의 "웹 검색" 규칙을 고친 커밋(`e1477cb`)을 `agent`, `web` 순서로 배포하고 배포된 화면에서 확인했다. 스택과 역할은 바꾸지 않았으므로 `core`와 `edge`는 배포하지 않았다. `scripts/deploy.sh status`에서 스택 셋은 `UPDATE_COMPLETE`, `CREATE_COMPLETE`, `UPDATE_COMPLETE`였다. 배포 전인 06:24:21(UTC)의 `scripts/verify-web.sh`는 10개 항목이 모두 통과했다.
+
+### 배포
+
+| 단계 | 한 일 | 결과 |
+| --- | --- | --- |
+| `agent` | 에이전트 `cma-desk`의 시스템 프롬프트에 새 "웹 검색" 규칙을 반영했다. | 06:24:55(UTC)에 에이전트 버전 4. 설정된 프롬프트는 저장소의 `agent/system-prompt.md`와 같다(파일 끝의 줄바꿈 하나만 다르다) |
+| `web` | 이미지 `e1477cb`를 배포했다. | 06:25:05에 시작해 06:27:44에 단계가 끝났다. Pod 둘이 하나씩 교체됐다 |
+
+첫 새 Pod는 배치될 노드가 없어 06:25:15와 06:25:37에 `FailedScheduling`이 기록됐고 Karpenter가 노드를 만든 뒤인 06:26:07에 배치됐다. 그동안 기존 Pod 둘(`66a746a`)이 요청을 처리했다.
+
+06:33:21에 Karpenter가 그 Pod를 `Underutilized`로 내보냈다. 06:25에 만든 노드를 다시 정리한 것으로 추정한다. 대신할 Pod는 06:33:22에 기존 노드에서 시작했다. 이때는 아래의 `scripts/verify-live.mjs`가 실행 중이었고(06:31:23 시작) 16개 항목이 모두 통과했다. 메시지가 없는 스트림을 90초 동안 열어 두는 항목도 통과했다.
+
+### 배포 후 확인
+
+| 확인 | 시각(UTC) | 결과 |
+| --- | --- | --- |
+| `scripts/verify-edge.sh` | 06:27:55 | 9개 항목 통과 |
+| `scripts/verify-web.sh` | 06:27:56 | 10개 중 9개 통과. Pod를 3개로 세었고 마지막 항목(Pod에서 ALB로 보낸 요청)이 `could not run`으로 실패했다 |
+| `scripts/verify-core.sh` | 06:28:18 | 8개 항목 통과 |
+| `scripts/verify-web.sh` | 06:30:23 | 10개 항목 통과 |
+| `scripts/verify-web.sh` | 06:36:35 | 10개 항목 통과. Karpenter가 Pod를 교체한 뒤의 실행이다 |
+| `scripts/verify-edge.sh` | 06:36:57 | 9개 항목 통과 |
+
+06:27:56의 실패는 앞 배포의 기록과 같은 경우다. `web` 단계가 끝나고 12초 뒤여서 종료 대기 중인 기존 Pod가 목록에 남아 있었다. 마지막 실행에서 Pod 둘은 서브넷 2개, 가용 영역 2개에 있고 그 서브넷에는 인터넷 게이트웨이로 가는 기본 경로가 없다. ALB는 내부용이고 대상 2개가 모두 정상이며 Pod에서 보낸 요청은 5초 안에 응답을 받지 못했다.
+
+`node scripts/smoke.mjs`는 17개 항목이 모두 통과했다. Opus 5.5, Sonnet 5.5, Haiku 5.5 세션이 웹 검색을 한 번씩 호출했고 답에는 검색 결과의 주소가 4개, 3개, 2개 인용됐다. 도구 오류는 없었고 만든 세션 4개는 삭제됐다.
+
+### 사용자 화면에서 한 확인
+
+`scripts/verify-live.mjs`에 복사 버튼 항목을 더해 16개로 실행했다. 첫 실행에서 모두 통과했다.
+
+```text
+# cma-desk live
+
+Run at 2026-12-13T06:31:23Z.
+
+- [PASS] a new user signs in on the Cognito page and /api/me answers 200: 1.8 s from the first page to the prompt
+- [PASS] the service worker is active and /api/ answers come from the network: the page comes from the worker after a reload, /api/me does not
+- [PASS] Haiku 5.5 with ask permissions: bash asks first, 1 allows it, the result and an answer show: 1 question(s), 1 tool row(s), turn 6.6 s
+- [PASS] the Copy button under an answer puts that answer on the clipboard: 54 characters, the same as the answer in the event list
+- [PASS] the seoul-chart skill makes a PNG that the Files panel lists and downloads: 2 file(s), a PNG of 34690 bytes, turn 52 s
+- [PASS] a stream without messages stays open for 90 seconds through CloudFront: one ready event, no error, still open after 90 s
+- [PASS] TodoWrite is answered by the page: the task list shows and nothing is asked: 4 call(s), each answered once, 3 of 3 tasks done in the last list, turn 14.6 s
+- [PASS] a picture goes with the message and the agent reads an uploaded file at /mnt/outputs/uploads: the code from the file and the colour are in the answer, turn 7.2 s
+- [PASS] AskUserQuestion opens a question box and the chosen option reaches the agent: 4 options with the typed one, option 2 chosen and named in the answer, turn 8.1 s
+- [PASS] plan mode: no bash, write or edit call before the plan is approved, and the file is written after: 0 writing calls before the approval, 1 after, plan-check.txt is in the files, 15.8 s with the approval
+- [PASS] memory: what one session saved a new session recalls, and /memory lists it: 1 writing call(s) in 10.4 s, the alias named by a new session in 7.0 s, /memory lists 1 memory(ies); add 201, taken path 409, edit 200, stale edit 409, delete 204
+- [PASS] another user gets 404 for the first user's session and memory: the session, its events, files, stream and a message all answer 404; so do reading and deleting the memory, and the other user's own list is empty
+- [PASS] the sessions of the first user are deleted through the app: 8 session(s) deleted
+- [PASS] the memory of the first user is deleted through the app: 1 memory(ies) deleted with the store
+- [PASS] after signing out /api/me answers 401: back on the sign-in screen
+- [PASS] no temporary user is left in the user pool: 2 created and deleted, 8 session(s) deleted in all
+
+Browser errors seen (14):
+- Failed to load resource: the server responded with a status of 401 ()
+- Failed to load resource: the server responded with a status of 409 ()
+- Failed to load resource: the server responded with a status of 404 ()
+
+Result: all checks passed.
+```
+
+- 복사: 답 아래의 복사 버튼을 누른 뒤 클립보드의 글 54자가 이벤트 목록에 있는 그 답과 같았다. 브라우저는 클립보드 권한을 허용한 Chromium이다.
+- 브라우저 오류 14건은 401, 409, 404 응답 세 종류이고 다른 오류는 없었다. 세 가지 모두 확인 항목이 받으려고 보낸 요청의 응답이다.
+- 실행 뒤 임시 사용자 둘, 세션 8개, 첫 사용자의 store가 삭제됐다.
+- `scripts/cleanup.sh memory`(삭제 없이 목록만 출력)는 store 1개와 기록 1개를 보고했다. 이 store는 03:22:49에 만들어졌다. 확인 항목이 만든 것이 아니고 앱을 쓴 사용자의 것으로 추정한다. 내용은 조회하지 않았다.
+
+### 운영 중인 에이전트의 웹 검색
+
+`scripts/spike/26-web-search-language.mjs`에 `live` 방식을 더해 운영 중인 에이전트(버전 4)로 질문 다섯 개를 실행했다. 임시 에이전트를 만들지 않고 웹 서버와 같은 요청으로 세션을 만든다. 모델은 Sonnet 5.5이고 도구는 모두 허용했다.
+
+- 검색 11번에 결과 115건이 왔다. 일본어 제목은 7건(6%), 가나가 있는 결과는 8건(7%), 한국어 제목은 25건(22%)이다. 검색 호출의 오류는 없었다.
+- 검색 11번 가운데 7번이 한국 사이트 필터를 썼다.
+- 답 5건에 일본어 글자가 없었고 5건 모두에 출처 목록이 있었다. 웹 검색을 쓴 질문 네 개의 평균 시간은 29.6초다.
+- 만든 세션 5개는 삭제됐다.
+
+임시 에이전트로 측정한 값과의 비교는 `docs/verification/web-search.md`에 있다.
+
+### 확인하면서 알게 된 것
+
+CMA의 memory store 목록 응답에는 `metadata`가 없었다. 응답의 필드는 `id`, `type`, `resource_arn`, `created_at`, `updated_at`, `archived_at`, `created_by_me`, `name`이다. `scripts/cleanup.sh memory`는 목록의 store를 이름과 `metadata.app`으로 고르므로 목록만으로는 앱의 store를 찾지 못한다. 지금은 세션 테이블의 기록을 따라 하나씩 조회한 store만 센다. 기록이 없어진 store는 이 스크립트가 찾지 못한다. 스크립트는 고치지 않았다.
+
+### 확인하지 않은 것
+
+- 실제 휴대폰과 Chromium이 아닌 브라우저(Safari, Firefox)의 복사 버튼.
+- 운영 중인 에이전트의 측정은 Sonnet 5.5로 한 번 했다. Opus 5.5와 Haiku 5.5는 `smoke.mjs`의 질문 하나에서 검색을 한 번씩 호출한 것만 확인했다.
+- 배포 전에 만든 세션이 새 규칙을 따르는지. 사용자의 기존 세션은 열지 않았다.
+- 화면의 도구 줄. 검색이 돌려준 제목을 그대로 보여 주므로 결과에 일본어 페이지가 있으면 그 제목이 표시된다.

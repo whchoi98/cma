@@ -2,21 +2,51 @@
 // with the results. Each question runs in a session of its own on a temporary agent that
 // has the system prompt of the app.
 //
-//   scripts/spike/run.sh 26-web-search-language.mjs <label> [head|worktree]
+//   scripts/spike/run.sh 26-web-search-language.mjs <label> [head|worktree|live]
 //
 // `head` (the default) takes agent/system-prompt.md as it is committed, `worktree` as it
-// is on disk, so the same questions measure a prompt before and after a change. The result
-// goes to docs/verification/raw/26-web-search-language-<label>.json.
+// is on disk, so the same questions measure a prompt before and after a change. `live`
+// makes no agent: its sessions run on the deployed agent, with every tool allowed as in
+// bypass mode, and are deleted at the end. The result goes to
+// docs/verification/raw/26-web-search-language-<label>.json.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createClient, createTempAgent, createSession, runTurn, userMessage, textOf, saveRaw, cleanup, log, describeError, root } from './lib.mjs';
+import { toolsForMode } from '../../web/modes.js';
+import { createClient, createTempAgent, createSession, runTurn, userMessage, textOf, saveRaw, cleanup, log, describeError, root, env, MODELS } from './lib.mjs';
 
 const [label = 'baseline', source = 'head'] = process.argv.slice(2);
+if (!['head', 'worktree', 'live'].includes(source)) {
+  console.error('usage: 26-web-search-language.mjs <label> [head|worktree|live]');
+  process.exit(2);
+}
 const system =
-  source === 'worktree'
-    ? readFileSync(join(root, 'agent', 'system-prompt.md'), 'utf8')
-    : execFileSync('git', ['-C', root, 'show', 'HEAD:agent/system-prompt.md'], { encoding: 'utf8' });
+  source === 'live'
+    ? null
+    : source === 'worktree'
+      ? readFileSync(join(root, 'agent', 'system-prompt.md'), 'utf8')
+      : execFileSync('git', ['-C', root, 'show', 'HEAD:agent/system-prompt.md'], { encoding: 'utf8' });
+
+// The deployed agent, as the web server names it when it makes a session (web/cma.js).
+function deployedAgent() {
+  const id = execFileSync('aws', ['ssm', 'get-parameter', '--name', '/cma-desk/agent-id', '--query', 'Parameter.Value', '--output', 'text'], { encoding: 'utf8' }).trim();
+  return { type: 'agent_with_overrides', id, model: MODELS.sonnet, tools: toolsForMode('bypass') };
+}
+
+// The same request as createSession in web/cma.js, without a memory store: the session runs
+// as the role the agent has and gets the output mount.
+function createLiveSession(client, agent) {
+  const e = env();
+  return client.beta.sessions.create(
+    {
+      agent,
+      environment_id: e.runtimeArn,
+      title: 'cma-desk spike 26',
+      resources: [{ type: 's3_mount', s3_uri: `s3://${e.bucket}/outputs/{session_id}/`, region: e.region, mount_path: '/mnt/outputs', mount_as: 'read_write', is_output: true }],
+    },
+    { maxRetries: 0 },
+  );
+}
 
 // What a user of the demo asks: Seoul, places in it, Korean news, and a topic that is not
 // about Korea.
@@ -105,12 +135,17 @@ function measure(frames, seconds) {
 
 const client = createClient();
 const made = { sessions: [], agents: [] };
-const out = { label, source, systemChars: system.length, turns: [] };
+const out = { label, source, systemChars: system?.length ?? null, turns: [] };
 try {
-  const agent = await createTempAgent(client, { system });
-  made.agents.push(agent.id);
+  let agent;
+  if (source === 'live') {
+    agent = deployedAgent();
+  } else {
+    agent = (await createTempAgent(client, { system })).id;
+    made.agents.push(agent);
+  }
   for (const question of QUESTIONS) {
-    const session = await createSession(client, agent.id);
+    const session = source === 'live' ? await createLiveSession(client, agent) : await createSession(client, agent);
     made.sessions.push(session.id);
     const started = Date.now();
     const { frames, idle } = await runTurn(client, session.id, [userMessage(question)], { timeoutMs: 300000 });

@@ -89,15 +89,16 @@ node scripts/smoke.mjs
 
 ### 웹 검색 규칙을 바꾸는 변경
 
-시스템 프롬프트의 "웹 검색" 규칙은 검색 서비스가 돌려주는 결과에 맞춰 쓴 것이다(`docs/verification/web-search.md`). 규칙을 바꾸기 전과 뒤에 같은 질문으로 측정해 비교한다. 두 스크립트 모두 운영 중인 에이전트와 사용자의 세션을 건드리지 않는다.
+시스템 프롬프트의 "웹 검색" 규칙은 검색 서비스가 돌려주는 결과에 맞춰 쓴 것이다(`docs/verification/web-search.md`). 규칙을 바꾸기 전과 뒤에 같은 질문으로 측정해 비교한다. 두 스크립트 모두 운영 중인 에이전트의 정의와 사용자의 세션을 건드리지 않는다.
 
 ```bash
 scripts/spike/run.sh 26-web-search-language.mjs before head      # 커밋된 프롬프트로 질문 다섯 개를 실행한다
 scripts/spike/run.sh 26-web-search-language.mjs after worktree   # 작업 폴더의 프롬프트로 같은 질문을 실행한다
+scripts/spike/run.sh 26-web-search-language.mjs deployed live   # 배포한 뒤에 운영 중인 에이전트로 같은 질문을 실행한다
 node scripts/spike/27-web-search-api.mjs today                   # 검색 API를 직접 호출해 결과의 언어를 센다
 ```
 
-- 26번은 임시 에이전트와 세션을 만들고 끝나면 세션을 삭제하고 에이전트를 archive한다. 한 번에 3분쯤 걸리고 모델의 답은 실행마다 다르므로 두 번 이상 실행해 비교한다.
+- 26번은 임시 에이전트와 세션을 만들고 끝나면 세션을 삭제하고 에이전트를 archive한다. 한 번에 3분쯤 걸리고 모델의 답은 실행마다 다르므로 두 번 이상 실행해 비교한다. `live`는 임시 에이전트를 만들지 않는다. 운영 중인 에이전트로 세션 다섯 개를 만들고 끝나면 삭제한다.
 - 27번은 자원을 만들지 않는다. connector의 새 버전이나 검색 결과의 변화를 확인할 때 쓴다. 국가 입력(`userLocation.country`)이 결과를 바꾸기 시작하면 대상의 connector 버전을 `1.3.1` 이상으로 올리는 것을 다시 검토한다. 버전은 CloudFormation의 `ConnectorSource`로 지정할 수 없고 `UpdateGatewayTarget` 호출의 `source.version`으로만 바꿀 수 있다.
 - 결과는 `docs/verification/raw/`에 저장되고 커밋하지 않는다.
 
